@@ -457,17 +457,70 @@ bool nx_input_fast_forward_held() {
     return false;
 }
 
+// The Rumble Pak, as the game turns its motor on and off. RecompFrontend's rumble (update_rumble) reaches only
+// assigned players' SDL controllers, and here the pads play in the order they connected, unassigned: so the motors are
+// driven here, through HID, as Party Board NX does. The GameCube controller's motor is on or off; the Switch's
+// controllers' HD rumble shakes at Rumble Strength (General; 0 turns it off), the N64's motor's low buzz.
+namespace {
+    // Vibrates the controller of the given npad, all its motors; amplitude 0 stops it.
+    void vibrate_npad(HidNpadIdType id, float amplitude) {
+        const u32 styles = hidGetNpadStyleSet(id);
+        if (styles & HidNpadStyleTag_NpadGc) {
+            HidVibrationDeviceHandle handle;
+            if (R_SUCCEEDED(hidInitializeVibrationDevices(&handle, 1, id, HidNpadStyleTag_NpadGc)))
+                hidSendVibrationGcErmCommand(handle, amplitude > 0.0f ? HidVibrationGcErmCommand_Start
+                                                                      : HidVibrationGcErmCommand_Stop);
+            return;
+        }
+        HidNpadStyleTag style;
+        if (styles & HidNpadStyleTag_NpadFullKey)
+            style = HidNpadStyleTag_NpadFullKey;
+        else if (styles & HidNpadStyleTag_NpadHandheld)
+            style = HidNpadStyleTag_NpadHandheld;
+        else if (styles & HidNpadStyleTag_NpadJoyDual)
+            style = HidNpadStyleTag_NpadJoyDual;
+        else if (styles & HidNpadStyleTag_NpadJoyLeft)
+            style = HidNpadStyleTag_NpadJoyLeft;
+        else if (styles & HidNpadStyleTag_NpadJoyRight)
+            style = HidNpadStyleTag_NpadJoyRight;
+        else
+            return;
+        HidVibrationDeviceHandle handles[2];
+        const int count = (style == HidNpadStyleTag_NpadJoyLeft || style == HidNpadStyleTag_NpadJoyRight) ? 1 : 2;
+        if (R_FAILED(hidInitializeVibrationDevices(handles, count, id, style)))
+            return;
+        HidVibrationValue value{};
+        value.freq_low = 160.0f;
+        value.freq_high = 320.0f;
+        value.amp_low = amplitude;
+        value.amp_high = amplitude * 0.5f;
+        HidVibrationValue values[2] = { value, value };
+        hidSendVibrationValues(handles, values, count);
+    }
+
+    int rumble_logged = 0;
+}
+
 void nx_input_rumble(int controller_num, bool on) {
-    recompinput::set_rumble(controller_num, on);
-    if (controller_num < 0 || controller_num >= Players || !is_gamecube(npad_of(controller_num)))
+    if (controller_num < 0 || controller_num >= Players)
         return;
-    // The GameCube controller's motor is on or off: only Rumble Strength 0 (General) turns it off.
-    if (on && recompui::config::general::has_rumble_strength_option()
-        && recompui::config::general::get_rumble_strength() <= 0.0)
-        on = false;
-    HidVibrationDeviceHandle handle;
-    if (R_SUCCEEDED(hidInitializeVibrationDevices(&handle, 1, npad_of(controller_num), HidNpadStyleTag_NpadGc)))
-        hidSendVibrationGcErmCommand(handle, on ? HidVibrationGcErmCommand_Start : HidVibrationGcErmCommand_Stop);
+    float amplitude = 0.0f;
+    if (on) {
+        // HD rumble is faint low down: the strength's 1-100 % make 0.3-1.0 of the motors' amplitude.
+        float strength = 0.25f;
+        if (recompui::config::general::has_rumble_strength_option())
+            strength = (float)recompui::config::general::get_rumble_strength() / 100.0f;
+        strength = strength > 1.0f ? 1.0f : strength;
+        amplitude = strength <= 0.0f ? 0.0f : 0.3f + 0.7f * strength;
+    }
+    if (rumble_logged < 6) {
+        rumble_logged++;
+        printf("[nx] rumble player %d %s (amplitude %.2f)\n", controller_num + 1, on ? "on" : "off", amplitude);
+    }
+    vibrate_npad(npad_of(controller_num), amplitude);
+    // Player 1 also plays on the console in handheld mode.
+    if (controller_num == 0 && (hidGetNpadStyleSet(HidNpadIdType_Handheld) & HidNpadStyleTag_NpadHandheld))
+        vibrate_npad(HidNpadIdType_Handheld, amplitude);
 }
 
 // The Switch's controllers play as Nintendo Switch Online's N64 layout does, as the other N64 recompilations on the
