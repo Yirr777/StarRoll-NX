@@ -68,7 +68,7 @@ Languages
   Auto (default) follows the console's language. Pictures with words stay in English.
 
 General options
-- Skip Intro (on by default): goes from the boot straight to the title screen, without the
+- Skip Intro (off by default): goes from the boot straight to the title screen, without the
   logos and the opening.
 - Check for Updates (on by default): at start, asks GitHub for a newer release and says so.
 

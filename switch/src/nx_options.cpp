@@ -5,7 +5,7 @@
 //   itself from the start, which only staying off from the start frees: it is set up once the saved settings are
 //   read (nx_options_apply_startup, at the game's first input poll), not at the program's start. Turned off later it
 //   stops recording, and the memory comes back at the next start.
-// - Skip Intro (General tab, on by default): the game starts on its title, past the logos and the opening story
+// - Skip Intro (General tab, off by default): the game starts on its title, past the logos and the opening story
 //   (patches/skip_intro.c asks through mp1_skip_intro), as Party Board NX's Skip Game Boot Sequence does.
 
 #include <switch.h>
@@ -23,7 +23,7 @@ namespace {
     const std::string faster_gpu_option = "nx_faster_gpu_handheld";
     const std::string video_capture_option = "nx_video_capture";
     const std::string skip_intro_option = "nx_skip_intro";
-    std::atomic<bool> skip_intro{true};
+    std::atomic<bool> skip_intro{false};
 
     bool video_capture_wanted = true;
     bool video_capture_started = false;
@@ -61,7 +61,7 @@ void nx_options_add(recomp::config::Config& general, recomp::config::Config& gra
         skip_intro_option,
         "Skip Intro",
         "Starts the game on its title screen, past the logos and the opening story.",
-        true);
+        false);
     general.add_option_change_callback(skip_intro_option,
         [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant,
             recomp::config::OptionChangeContext change_context) {
