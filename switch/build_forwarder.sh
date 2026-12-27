@@ -29,7 +29,8 @@ ICON=${ICON:-}
 if [ -n "$ICON" ] && [ ! -f "$ICON" ]; then
     echo "build_forwarder.sh: ICON $ICON not found" >&2; exit 1
 fi
-WORK="$ROOT/build-forwarder"
+# make splits a path with a space (the real profile folder behind the junction): WORK can point elsewhere.
+WORK="${WORK:-$ROOT/build-forwarder}"
 export DEVKITPRO=/opt/devkitpro
 export PATH="/opt/devkitpro/tools/bin:/opt/devkitpro/devkitA64/bin:/mingw64/bin:/usr/bin:$PATH"
 
