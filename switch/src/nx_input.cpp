@@ -83,17 +83,17 @@ namespace {
 
     // A single Joy-Con held sideways, read by position as Party Board NX (MP4) reads it, with the N64 layout's
     // positions: A on the right, B at the bottom, C-Up on top, C-Down on the left; SL and SR are L and R, the
-    // Joy-Con's own trigger (on top when sideways) is Z; Start is + on the right Joy-Con and the stick's click on the
-    // left one, whose - opens the port's menu. HID keeps a lone Joy-Con in the JoyDual style in the default
+    // Joy-Con's L or R button is Z, and its trigger (ZL, ZR) holds Fast-Forward, as does the right one's stick click
+    // (R3 on a whole controller: nx_input_fast_forward_held); Start is + on the right Joy-Con and the stick's click on
+    // the left one, whose - opens the port's menu. HID keeps a lone Joy-Con in the JoyDual style in the default
     // assignment mode, with one half connected: that reads as a single one too. SDL reads it by label, unrotated, so
     // this replaces what SDL gave for that player. Returns false for any other controller.
-    bool read_single_joycon(HidNpadIdType id, uint16_t *buttons, float *x, float *y) {
+    // A single Joy-Con's state, and whether it is the left one; false if the controller is not one Joy-Con alone.
+    bool single_joycon_state(HidNpadIdType id, HidNpadCommonState& state, bool& left) {
         const u32 styles = hidGetNpadStyleSet(id);
         if (styles & (HidNpadStyleTag_NpadFullKey | HidNpadStyleTag_NpadHandheld | HidNpadStyleTag_NpadGc
                       | HidNpadStyleTag_NpadLagon))
             return false;
-        HidNpadCommonState state;
-        bool left;
         if (styles & HidNpadStyleTag_NpadJoyDual) {
             if (hidGetNpadStatesJoyDual(id, &state, 1) == 0)
                 return false;
@@ -113,22 +113,28 @@ namespace {
         } else {
             return false;
         }
-        if (!(state.attributes & HidNpadAttribute_IsConnected))
+        return (state.attributes & HidNpadAttribute_IsConnected) != 0;
+    }
+
+    bool read_single_joycon(HidNpadIdType id, uint16_t *buttons, float *x, float *y) {
+        HidNpadCommonState state;
+        bool left;
+        if (!single_joycon_state(id, state, left))
             return false;
         struct Map { u64 from; uint16_t to; };
         static const Map left_map[] = {
             { HidNpadButton_Down, N64_A }, { HidNpadButton_Left, N64_B }, { HidNpadButton_Right, N64_CU },
             { HidNpadButton_Up, N64_CD }, { HidNpadButton_LeftSL, N64_L }, { HidNpadButton_LeftSR, N64_R },
-            { HidNpadButton_L, N64_Z }, { HidNpadButton_ZL, N64_Z }, { HidNpadButton_StickL, N64_START },
+            { HidNpadButton_L, N64_Z }, { HidNpadButton_StickL, N64_START },
         };
         static const Map right_map[] = {
             { HidNpadButton_X, N64_A }, { HidNpadButton_A, N64_B }, { HidNpadButton_Y, N64_CU },
             { HidNpadButton_B, N64_CD }, { HidNpadButton_RightSL, N64_L }, { HidNpadButton_RightSR, N64_R },
-            { HidNpadButton_R, N64_Z }, { HidNpadButton_ZR, N64_Z }, { HidNpadButton_Plus, N64_START },
+            { HidNpadButton_R, N64_Z }, { HidNpadButton_Plus, N64_START },
         };
         const Map *map = left ? left_map : right_map;
         uint16_t out = 0;
-        for (size_t i = 0; i < 9; i++)
+        for (size_t i = 0; i < 8; i++)
             if (state.buttons & map[i].from)
                 out |= map[i].to;
         *buttons = out;
@@ -379,6 +385,21 @@ bool nx_input_get(int controller_num, uint16_t *buttons, float *x, float *y) {
         }
     }
     return ok;
+}
+
+// RecompFrontend's profiles::is_input_held asks it for Fast-Forward: a single Joy-Con's trigger, or the right one's
+// stick click, which SDL does not see as R3 on a Joy-Con alone.
+bool nx_input_fast_forward_held() {
+    for (int i = 0; i < Players; i++) {
+        HidNpadCommonState state;
+        bool left;
+        if (!single_joycon_state(npad_of(i), state, left))
+            continue;
+        const u64 keys = left ? HidNpadButton_ZL : (HidNpadButton_ZR | HidNpadButton_StickR);
+        if (state.buttons & keys)
+            return true;
+    }
+    return false;
 }
 
 void nx_input_rumble(int controller_num, bool on) {
