@@ -53,8 +53,10 @@ Graphics
 - HD textures: put RT64 texture packs (a folder with rt64.json, or a .rtz/.zip) in
   sd:/switch/starroll/textures/. - > Graphics > HD Textures: Docked Only (default),
   Always or Off.
-- The CPU runs at 1785 MHz while the game runs and, in handheld mode, the GPU at 460.8 MHz
-  (one of the console's own handheld profiles); both go back to normal when the game closes.
+- The CPU runs at 1785 MHz while the game runs and, in handheld mode, the GPU at 768 MHz
+  (the speed it has docked), so 720p holds 60 fps; both go back to normal when the game
+  closes. The battery lasts less: with a low battery, play on the charger, or turn off
+  - > Graphics > Faster GPU in Handheld.
 
 Files
 - Saves (EEPROM): sd:/switch/starroll/saves/. Each launch keeps a copy of every

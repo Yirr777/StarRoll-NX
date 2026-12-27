@@ -147,7 +147,8 @@ namespace {
 
 // Clocks. The boost mode (ApmCpuBoostMode_FastLoad) gives the CPU 1785 MHz but drops the GPU to 76.8 MHz, which held
 // RT64 at 15 fps at Original 2x. So the CPU alone is set to 1785 MHz through clkrst, and in handheld the GPU to
-// 460.8 MHz (docked it keeps the system's 768 MHz), checked every 2 s by a thread of its own, since the system sets
+// 768 MHz, the docked clock, which RT64 needs for 720p at 60 fps (460.8 MHz held the boards at 35-45; docked it
+// keeps the system's 768 MHz), checked every 2 s by a thread of its own, since the system sets
 // its own clocks again on a dock, an undock or a wake.
 static ClkrstSession s_cpu_clock, s_gpu_clock;
 static bool s_clocks_open = false;
@@ -183,11 +184,11 @@ static void clock_keeper(void *) {
         set_clock(&s_cpu_clock, 1785000000u, "CPU");
         if (appletGetOperationMode() == AppletOperationMode_Handheld) {
             if (s_faster_gpu) {
-                set_clock(&s_gpu_clock, 460800000u, "GPU");
+                set_clock(&s_gpu_clock, 768000000u, "GPU");
                 s_gpu_raised = true;
             } else if (s_gpu_raised) {
                 s_gpu_raised = false;
-                if (s_gpu_hz_before != 0 && s_gpu_hz_before < 460800000u) {
+                if (s_gpu_hz_before != 0 && s_gpu_hz_before < 768000000u) {
                     clkrstSetClockRate(&s_gpu_clock, s_gpu_hz_before);
                     printf("[nx] GPU clock back to %u MHz\n", s_gpu_hz_before / 1000000u);
                 }
