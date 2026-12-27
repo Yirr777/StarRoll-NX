@@ -208,7 +208,9 @@ void nx_language_add_option(recomp::config::Config& general) {
 // The game entry's on_init_callback (main.cpp): after the runtime loaded the North American ROM, before the game runs.
 void nx_language_on_init(uint8_t *rdram, recomp_context *) {
     game_rdram = rdram;
-    if (eu_rom.empty() || german_at != 0)
+    // A restart (recomp::restart_game) loads the stored ROM again, without the added banks: add them again.
+    german_at = french_at = 0;
+    if (eu_rom.empty())
         return;
     // Only the two banks: the rest of the European ROM is not needed.
     const std::vector<uint8_t> eu = read_rom_range(eu_rom, EuGerman, EuBanksEnd - EuGerman);
