@@ -83,11 +83,26 @@ namespace {
 
     // A single Joy-Con held sideways, read by position as Party Board NX (MP4) reads it, with the N64 layout's
     // positions: A on the right, B at the bottom, C-Up on top, C-Down on the left; SL and SR are L and R, the
-    // Joy-Con's L or R button is Z, and its stick's click holds Fast-Forward (R3 on a whole controller:
-    // nx_input_fast_forward_held), as does the right one's ZR; Start is + on the right Joy-Con and ZL on the left one,
-    // which has no +, and whose - opens the port's menu. HID keeps a lone Joy-Con in the JoyDual style in the default
-    // assignment mode, with one half connected: that reads as a single one too. SDL reads it by label, unrotated, so
-    // this replaces what SDL gave for that player. Returns false for any other controller.
+    // Joy-Con's own trigger on top (L or ZL, R or ZR) is Z, and its stick's click holds Fast-Forward (R3 on a whole
+    // controller: nx_input_fast_forward_held). Start is - on the left Joy-Con and + on the right one, as in Party Board
+    // NX: a short press is Start, given to the game when it is let go (lone_joycon_start), and held half a second it
+    // opens the port's menu, which - opens on a whole controller. HID keeps a lone Joy-Con in the JoyDual style in the
+    // default assignment mode, with one half connected: that reads as a single one too. SDL reads it by label,
+    // unrotated, so this replaces what SDL gave for that player. Returns false for any other controller.
+    // Each lone Joy-Con's Start button (- on the left one, + on the right one): when it went down, and until when a short
+    // press is given to the game as Start (a tenth of a second, a few of the game's frames).
+    struct LoneStart { bool down = false; bool menu = false; u64 since = 0; u64 give_until = 0; };
+    LoneStart lone_start[4];
+
+    int npad_index(HidNpadIdType id) {
+        return id >= HidNpadIdType_No1 && id <= HidNpadIdType_No4 ? (int)id - (int)HidNpadIdType_No1 : -1;
+    }
+
+    bool lone_start_given(HidNpadIdType id) {
+        const int i = npad_index(id);
+        return i >= 0 && armGetSystemTick() < lone_start[i].give_until;
+    }
+
     // A single Joy-Con's state, and whether it is the left one; false if the controller is not one Joy-Con alone.
     bool single_joycon_state(HidNpadIdType id, HidNpadCommonState& state, bool& left) {
         const u32 styles = hidGetNpadStyleSet(id);
@@ -125,18 +140,20 @@ namespace {
         static const Map left_map[] = {
             { HidNpadButton_Down, N64_A }, { HidNpadButton_Left, N64_B }, { HidNpadButton_Right, N64_CU },
             { HidNpadButton_Up, N64_CD }, { HidNpadButton_LeftSL, N64_L }, { HidNpadButton_LeftSR, N64_R },
-            { HidNpadButton_L, N64_Z }, { HidNpadButton_ZL, N64_START },
+            { HidNpadButton_L, N64_Z }, { HidNpadButton_ZL, N64_Z },
         };
         static const Map right_map[] = {
             { HidNpadButton_X, N64_A }, { HidNpadButton_A, N64_B }, { HidNpadButton_Y, N64_CU },
             { HidNpadButton_B, N64_CD }, { HidNpadButton_RightSL, N64_L }, { HidNpadButton_RightSR, N64_R },
-            { HidNpadButton_R, N64_Z }, { HidNpadButton_Plus, N64_START },
+            { HidNpadButton_R, N64_Z }, { HidNpadButton_ZR, N64_Z },
         };
         const Map *map = left ? left_map : right_map;
         uint16_t out = 0;
         for (size_t i = 0; i < 8; i++)
             if (state.buttons & map[i].from)
                 out |= map[i].to;
+        if (lone_start_given(id))
+            out |= N64_START;
         *buttons = out;
         // Sideways, up on the left Joy-Con's stick points left and on the right Joy-Con's points right.
         const HidAnalogStickState s = left ? state.analog_stick_l : state.analog_stick_r;
@@ -351,8 +368,46 @@ extern "C" void nx_show_controller_screen() {
     last_check = 0; // the screen changes the controllers: start over from what it leaves
 }
 
+// A lone Joy-Con's Start, each poll: a short press goes to the game when let go, a long one opens the menu.
+static void poll_lone_joycon_start() {
+    const u64 now = armGetSystemTick();
+    for (int i = 0; i < Players; i++) {
+        LoneStart& st = lone_start[i];
+        HidNpadCommonState state;
+        bool left;
+        const bool down = single_joycon_state((HidNpadIdType)(HidNpadIdType_No1 + i), state, left)
+                          && (state.buttons & (left ? HidNpadButton_Minus : HidNpadButton_Plus)) != 0;
+        if (down && !st.down) {
+            st.since = now;
+            st.menu = false;
+        } else if (down && !st.menu && armTicksToNs(now - st.since) >= 500000000ull) {
+            st.menu = true;
+            if (!recompinput::game_input_disabled()) // not with the menu or a prompt open already
+                recompui::config::open();
+        } else if (!down && st.down && !st.menu) {
+            st.give_until = now + armNsToTicks(100000000ull);
+        }
+        st.down = down;
+    }
+}
+
+// RecompFrontend's menu (ui_state.cpp) asks it before - opens the menu: not while a lone left Joy-Con holds -, its
+// Start (poll_lone_joycon_start opens the menu on a long press).
+bool nx_input_lone_joycon_start_held() {
+    // Read now, not from the last poll: the menu's event can come before the game's next poll.
+    for (int i = 0; i < Players; i++) {
+        HidNpadCommonState state;
+        bool left;
+        if (single_joycon_state((HidNpadIdType)(HidNpadIdType_No1 + i), state, left) && left
+            && (state.buttons & HidNpadButton_Minus) != 0)
+            return true;
+    }
+    return false;
+}
+
 void nx_input_poll() {
     recompinput::poll_inputs();
+    poll_lone_joycon_start();
     nx_options_apply_startup();
     nx_update_poll();
     nx_language_poll();
@@ -387,15 +442,15 @@ bool nx_input_get(int controller_num, uint16_t *buttons, float *x, float *y) {
     return ok;
 }
 
-// RecompFrontend's profiles::is_input_held asks it for Fast-Forward: a single Joy-Con's stick click, or the right
-// one's ZR, which SDL does not see as R3 on a Joy-Con alone.
+// RecompFrontend's profiles::is_input_held asks it for Fast-Forward: a single Joy-Con's stick click, which SDL does
+// not see as R3 on a Joy-Con alone.
 bool nx_input_fast_forward_held() {
     for (int i = 0; i < Players; i++) {
         HidNpadCommonState state;
         bool left;
         if (!single_joycon_state(npad_of(i), state, left))
             continue;
-        const u64 keys = left ? HidNpadButton_StickL : (HidNpadButton_ZR | HidNpadButton_StickR);
+        const u64 keys = left ? HidNpadButton_StickL : HidNpadButton_StickR;
         if (state.buttons & keys)
             return true;
     }
