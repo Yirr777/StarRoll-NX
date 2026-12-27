@@ -40,9 +40,9 @@ namespace {
         box->set_background_color(recompui::Color{0, 0, 0, 150});
         label = context.create_element<recompui::Label>(box, "-- FPS", recompui::LabelStyle::Small);
         label->set_color(recompui::Color{255, 255, 255, 255});
-        context.close();
         context.set_captures_input(false);
         context.set_captures_mouse(false);
+        context.close();
         made = true;
     }
 }
@@ -83,5 +83,8 @@ void nx_fps_poll() {
     last_update = now;
     char text[32];
     snprintf(text, sizeof(text), "%.0f FPS", (double)rt64_switch_fps);
+    // The context's elements change only with it open (recompui's rule, as a mod's UI does).
+    context.open();
     label->set_text(text);
+    context.close();
 }
