@@ -34,6 +34,7 @@ void nx_options_add(recomp::config::Config& general, recomp::config::Config& gra
 void nx_textures_add_options(recomp::config::Config& general, recomp::config::Config& graphics); // nx_textures.cpp
 void nx_update_add_option(recomp::config::Config& general); // nx_update.cpp
 void nx_language_add_option(recomp::config::Config& general); // nx_language.cpp
+void nx_fps_add_option(recomp::config::Config& graphics); // nx_fps.cpp
 #endif
 
 
@@ -109,6 +110,7 @@ void marioparty::init_config() {
         nx_textures_add_options(general_now, graphics);
         nx_update_add_option(general_now);
         nx_language_add_option(general_now);
+        nx_fps_add_option(graphics);
     }
 #endif
     mp_background_colors::add(graphics);
