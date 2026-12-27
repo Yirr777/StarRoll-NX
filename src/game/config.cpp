@@ -101,10 +101,15 @@ void marioparty::init_config() {
     mp_texture_filter::default_nearest(graphics);
     mp_input_lag::add(graphics);
 #if defined(__SWITCH__)
-    nx_options_add(general, graphics);
-    nx_textures_add_options(general, graphics);
-    nx_update_add_option(general);
-    nx_language_add_option(general);
+    // The tabs live in a vector that creating the controls and graphics tabs grows: `general` above may point at its
+    // old storage by now, so it is looked up again.
+    {
+        recomp::config::Config& general_now = recompui::config::get_general_config();
+        nx_options_add(general_now, graphics);
+        nx_textures_add_options(general_now, graphics);
+        nx_update_add_option(general_now);
+        nx_language_add_option(general_now);
+    }
 #endif
     mp_background_colors::add(graphics);
     graphics.add_enum_option(
