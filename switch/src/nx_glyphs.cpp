@@ -279,7 +279,19 @@ void nx_game_on_init(uint8_t *rdram, recomp_context *ctx) {
 // font and in the game's RAM copy when it holds one.
 void nx_glyphs_poll() {
     uint8_t *ram = nx_game_rdram();
-    if (ram == nullptr || !have_font)
+    if (ram == nullptr)
+        return;
+    {
+        // The overlay playing (omOvlGotoEx's, 0x800F09F4), logged on each change so the [perf] lines say which scene
+        // they measure.
+        static int32_t last_overlay = -1;
+        const int32_t overlay = *reinterpret_cast<const int32_t *>(ram + (0x800F09F4 - 0x80000000));
+        if (overlay != last_overlay) {
+            last_overlay = overlay;
+            printf("[scene] overlay 0x%02X\n", unsigned(overlay));
+        }
+    }
+    if (!have_font)
         return;
     const std::string want = nx_prompts_wanted();
     if (font_at != 0 && !header_at(ram, font_at))
