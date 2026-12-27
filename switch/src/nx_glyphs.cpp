@@ -2,9 +2,12 @@
 // buttons, Z, the Control Stick, Start, R, beside the coin and the star): one file of the game's file system, 16
 // glyphs of 10x12 pixels, 8 bits a pixel, over a palette of 72 RGBA5551 colours, which the game keeps in RAM and copies
 // into each message as it draws it. A texture pack cannot swap them, since every message's texture holds them among
-// its own words. So the glyphs are drawn over in RAM: our own pixel art (below; no picture of Nintendo's), matched to
-// the nearest colours of the game's own palette on the console, written into the font where the game keeps it, and the
-// game's glyphs put back when they are wanted again.
+// its own words. So the glyphs are drawn over: our own pixel art (below; no picture of Nintendo's), matched to the
+// nearest colours of the game's own palette on the console. The game reads the font from the ROM again for each
+// message, so it is drawn over there: before the game starts (nx_game_on_init) the font (mainfs dir 0, file 122,
+// LZSS-packed in the ROM) is unpacked and added, unpacked, past the end of the ROM the game reads, and its entry in the
+// file system's table pointed at it; the glyphs are then written into that copy, and into the one in RAM if the game
+// holds one, whenever the wanted ones change (the game's own glyphs written back for Original).
 //
 // Which glyphs: nx_prompts_wanted (nx_textures.cpp), as Party Board NX (MP4) chooses them: a Switch controller's for a
 // Switch controller, a GameCube controller's for one on Nintendo's adapter, the game's own for Nintendo Switch
@@ -19,10 +22,17 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <string>
+#include <utility>
+#include <vector>
+
+#include "recomp.h"
+#include "librecomp/game.hpp"
 
 uint8_t *nx_game_rdram();          // nx_language.cpp
 std::string nx_prompts_wanted();   // nx_textures.cpp: "switch", "gamecube" or "" (the game's own)
+void nx_language_on_init(uint8_t *rdram, recomp_context *ctx); // nx_language.cpp
 
 namespace {
     constexpr int GlyphW = 10, GlyphH = 12, GlyphBytes = GlyphW * GlyphH;
@@ -109,8 +119,50 @@ namespace {
 
     uint32_t font_at = 0;        // the font's RAM address (0x80xxxxxx), 0 while not found
     uint8_t original[Slots * GlyphBytes];
-    std::string applied = "";    // the glyphs in RAM now: "" the game's own
+    uint8_t palette_bytes[PaletteColors * 2];
+    bool have_font = false;      // the font was read from the ROM (original and palette_bytes hold it)
+    size_t rom_glyphs = 0;       // where the added copy's glyph slot 1 is in the ROM, 0 if not added
+    std::string applied = "?";   // the glyphs written now: "" the game's own, "?" none yet
     u64 last_look = 0;
+
+    constexpr uint32_t MainFs = 0x31C7E0; // the North American ROM's file system
+    constexpr uint32_t FontDir = 0, FontFile = 122;
+
+    uint32_t be32(std::span<const uint8_t> b, size_t at) {
+        return (uint32_t)b[at] << 24 | (uint32_t)b[at + 1] << 16 | (uint32_t)b[at + 2] << 8 | b[at + 3];
+    }
+
+    // The file system's LZSS (DecodeData's type 1): flag bytes, 1 KiB window from 0x3BE.
+    std::vector<uint8_t> unpack_lz(std::span<const uint8_t> src, size_t at, size_t size) {
+        std::vector<uint8_t> out;
+        out.reserve(size);
+        uint8_t win[1024] = {};
+        size_t wp = 0x3BE, i = at;
+        while (out.size() < size && i < src.size()) {
+            const uint8_t flags = src[i++];
+            for (int bit = 0; bit < 8 && out.size() < size && i < src.size(); bit++) {
+                if (flags & (1 << bit)) {
+                    const uint8_t c = src[i++];
+                    out.push_back(c);
+                    win[wp] = c;
+                    wp = (wp + 1) & 0x3FF;
+                } else {
+                    if (i + 1 >= src.size())
+                        return {};
+                    const uint8_t b1 = src[i], b2 = src[i + 1];
+                    i += 2;
+                    const size_t off = b1 | ((b2 & 0xC0) << 2), n = (b2 & 0x3F) + 3;
+                    for (size_t k = 0; k < n && out.size() < size; k++) {
+                        const uint8_t c = win[(off + k) & 0x3FF];
+                        out.push_back(c);
+                        win[wp] = c;
+                        wp = (wp + 1) & 0x3FF;
+                    }
+                }
+            }
+        }
+        return out;
+    }
 
     uint8_t byte_at(const uint8_t *ram, uint32_t addr) { return ram[(addr - 0x80000000u) ^ 3]; }
     void set_byte(uint8_t *ram, uint32_t addr, uint8_t v) { ram[(addr - 0x80000000u) ^ 3] = v; }
@@ -122,53 +174,47 @@ namespace {
     }
 
     // The game's palette as RGB, entry 0 the see-through one.
-    void read_palette(const uint8_t *ram, Rgb out[PaletteColors], bool opaque[PaletteColors]) {
+    void read_palette(Rgb out[PaletteColors], bool opaque[PaletteColors]) {
         for (uint32_t i = 0; i < PaletteColors; i++) {
-            const uint32_t a = font_at + PaletteAt + 2 * i;
-            const uint16_t v = (uint16_t)(byte_at(ram, a) << 8 | byte_at(ram, a + 1));
+            const uint16_t v = (uint16_t)(palette_bytes[2 * i] << 8 | palette_bytes[2 * i + 1]);
             out[i] = { (uint8_t)(((v >> 11) & 31) * 255 / 31), (uint8_t)(((v >> 6) & 31) * 255 / 31),
                        (uint8_t)(((v >> 1) & 31) * 255 / 31) };
             opaque[i] = (v & 1) != 0;
         }
     }
 
-    void write_set(uint8_t *ram, const std::string& set) {
-        const uint32_t glyphs = font_at + GlyphsAt + FirstSlot * GlyphBytes;
-        if (set.empty()) {
-            for (int i = 0; i < Slots * GlyphBytes; i++)
-                set_byte(ram, glyphs + i, original[i]);
+    // The glyph slots 1-12 of a set: the game's own for "".
+    void build_set(const std::string& set, uint8_t out[Slots * GlyphBytes]) {
+        std::memcpy(out, original, Slots * GlyphBytes);
+        if (set.empty())
             return;
-        }
         Rgb pal[PaletteColors];
         bool opaque[PaletteColors];
-        read_palette(ram, pal, opaque);
+        read_palette(pal, opaque);
         const Art *art = set == "gamecube" ? gamecube_art : switch_art;
         for (int s = 0; s < Slots; s++) {
-            const bool keep = (s + FirstSlot == CoinSlot) || (s + FirstSlot == StarSlot) || art[s][0] == nullptr;
+            if ((s + FirstSlot == CoinSlot) || (s + FirstSlot == StarSlot) || art[s][0] == nullptr)
+                continue;
             for (int y = 0; y < GlyphH; y++) {
                 for (int x = 0; x < GlyphW; x++) {
-                    const int at = s * GlyphBytes + y * GlyphW + x;
-                    uint8_t index = original[at];
-                    if (!keep) {
-                        const char c = art[s][y][x];
-                        index = 0;
-                        if (c != '.') {
-                            const Rgb want = colour_of(c);
-                            int best = -1, best_d = 1 << 30;
-                            for (uint32_t i = 1; i < PaletteColors; i++) {
-                                if (!opaque[i])
-                                    continue;
-                                const int dr = pal[i].r - want.r, dg = pal[i].g - want.g, db = pal[i].b - want.b;
-                                const int d = 3 * dr * dr + 4 * dg * dg + 2 * db * db;
-                                if (d < best_d) {
-                                    best_d = d;
-                                    best = (int)i;
-                                }
+                    const char c = art[s][y][x];
+                    uint8_t index = 0;
+                    if (c != '.') {
+                        const Rgb want = colour_of(c);
+                        int best = 0, best_d = 1 << 30;
+                        for (uint32_t i = 1; i < PaletteColors; i++) {
+                            if (!opaque[i])
+                                continue;
+                            const int dr = pal[i].r - want.r, dg = pal[i].g - want.g, db = pal[i].b - want.b;
+                            const int d = 3 * dr * dr + 4 * dg * dg + 2 * db * db;
+                            if (d < best_d) {
+                                best_d = d;
+                                best = (int)i;
                             }
-                            index = best < 0 ? 0 : (uint8_t)best;
                         }
+                        index = (uint8_t)best;
                     }
-                    set_byte(ram, glyphs + at, index);
+                    out[s * GlyphBytes + y * GlyphW + x] = index;
                 }
             }
         }
@@ -184,33 +230,86 @@ namespace {
     }
 }
 
-// From the game's input poll, on the game's thread: finds the font, then keeps its button glyphs the wanted ones.
+// The game entry's on_init_callback (main.cpp): the languages' banks first (nx_language.cpp), then the font's copy.
+void nx_game_on_init(uint8_t *rdram, recomp_context *ctx) {
+    nx_language_on_init(rdram, ctx);
+    // A restart (recomp::restart_game) loads the stored ROM again: everything is added again.
+    have_font = false;
+    rom_glyphs = 0;
+    font_at = 0;
+    applied = "?";
+    const std::span<const uint8_t> rom = recomp::get_rom();
+    if (rom.size() < MainFs + 8 || be32(rom, MainFs) == 0 || be32(rom, MainFs) > 200)
+        return;
+    const uint32_t dir = MainFs + be32(rom, MainFs + 4 + 4 * FontDir);
+    if (dir + 4 + 4 * (FontFile + 1) > rom.size() || be32(rom, dir) <= FontFile)
+        return;
+    const size_t entry = dir + 4 + 4 * FontFile;
+    const uint32_t file = dir + be32(rom, entry);
+    if (file + 8 > rom.size())
+        return;
+    const uint32_t size = be32(rom, file), comp = be32(rom, file + 4);
+    std::vector<uint8_t> font;
+    if (comp == 0 && file + 8 + size <= rom.size())
+        font.assign(rom.begin() + file + 8, rom.begin() + file + 8 + size);
+    else if (comp == 1)
+        font = unpack_lz(rom, file + 8, size);
+    if (font.size() != size || size < GlyphsAt + 16 * GlyphBytes
+        || be32(font, 0) != HeaderWords[0] || be32(font, 4) != HeaderWords[1] || be32(font, 8) != HeaderWords[2]) {
+        printf("[nx] button glyphs: the font is not where Mario Party (USA) has it\n");
+        return;
+    }
+    std::memcpy(original, font.data() + GlyphsAt + FirstSlot * GlyphBytes, Slots * GlyphBytes);
+    std::memcpy(palette_bytes, font.data() + PaletteAt, sizeof(palette_bytes));
+    have_font = true;
+    // The copy: its file header (size, not packed) and the font, at the next 64 KiB past the ROM's end.
+    const size_t at = (rom.size() + 0xFFFF) & ~(size_t)0xFFFF;
+    std::vector<uint8_t> out(at + 8 + ((size + 15) & ~15u), 0);
+    std::memcpy(out.data(), rom.data(), rom.size());
+    const uint32_t rel = (uint32_t)(at - dir);
+    out[entry] = rel >> 24; out[entry + 1] = rel >> 16; out[entry + 2] = rel >> 8; out[entry + 3] = rel;
+    out[at] = size >> 24; out[at + 1] = size >> 16; out[at + 2] = size >> 8; out[at + 3] = size;
+    std::memcpy(out.data() + at + 8, font.data(), size);
+    recomp::set_rom_contents(std::move(out));
+    rom_glyphs = at + 8 + GlyphsAt + FirstSlot * GlyphBytes;
+    printf("[nx] button glyphs: font added to the ROM at 0x%zX\n", at);
+}
+
+// From the game's input poll, on the game's thread: keeps the button glyphs the wanted ones, in the ROM's copy of the
+// font and in the game's RAM copy when it holds one.
 void nx_glyphs_poll() {
     uint8_t *ram = nx_game_rdram();
-    if (ram == nullptr)
+    if (ram == nullptr || !have_font)
         return;
-    if (font_at != 0 && !header_at(ram, font_at)) {
-        printf("[nx] button glyphs: the font left 0x%08X\n", font_at);
-        font_at = 0; // freed or moved: found again below, with the game's own glyphs
-    }
+    const std::string want = nx_prompts_wanted();
+    if (font_at != 0 && !header_at(ram, font_at))
+        font_at = 0; // freed: the next one comes from the ROM, already with the wanted glyphs
+    bool ram_new = false;
     if (font_at == 0) {
         const u64 now = armGetSystemTick();
-        if (armTicksToNs(now - last_look) < 1000000000ull)
-            return; // looked a second ago
-        last_look = now;
-        font_at = find_font(ram);
-        if (font_at == 0)
-            return;
-        const uint32_t glyphs = font_at + GlyphsAt + FirstSlot * GlyphBytes;
-        for (int i = 0; i < Slots * GlyphBytes; i++)
-            original[i] = byte_at(ram, glyphs + i);
-        applied = "";
-        printf("[nx] button glyphs: font at 0x%08X\n", font_at);
+        if (armTicksToNs(now - last_look) >= 1000000000ull) {
+            last_look = now;
+            font_at = find_font(ram);
+            ram_new = font_at != 0;
+            if (ram_new)
+                printf("[nx] button glyphs: font in RAM at 0x%08X\n", font_at);
+        }
     }
-    const std::string want = nx_prompts_wanted();
-    if (want == applied)
+    if (want == applied && !ram_new)
         return;
-    write_set(ram, want);
+    uint8_t glyphs[Slots * GlyphBytes];
+    build_set(want, glyphs);
+    if (rom_glyphs != 0) {
+        const std::span<const uint8_t> rom = recomp::get_rom();
+        if (rom_glyphs + sizeof(glyphs) <= rom.size())
+            std::memcpy(const_cast<uint8_t *>(rom.data()) + rom_glyphs, glyphs, sizeof(glyphs));
+    }
+    if (font_at != 0) {
+        const uint32_t at = font_at + GlyphsAt + FirstSlot * GlyphBytes;
+        for (size_t i = 0; i < sizeof(glyphs); i++)
+            set_byte(ram, at + i, glyphs[i]);
+    }
+    if (want != applied)
+        printf("[nx] button glyphs: %s\n", want.empty() ? "the game's own" : want.c_str());
     applied = want;
-    printf("[nx] button glyphs: %s\n", want.empty() ? "the game's own" : want.c_str());
 }

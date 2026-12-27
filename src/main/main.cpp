@@ -422,7 +422,7 @@ extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx);
 gpr get_entrypoint_address();
 #if defined(__SWITCH__)
 // The European ROM's German and French messages, added to the ROM before the game starts (switch/src/nx_language.cpp).
-void nx_language_on_init(uint8_t* rdram, recomp_context* ctx);
+void nx_game_on_init(uint8_t* rdram, recomp_context* ctx); // nx_glyphs.cpp: the languages, then the button glyphs
 #endif
 
 std::vector<recomp::GameEntry> supported_games = {
@@ -440,7 +440,7 @@ std::vector<recomp::GameEntry> supported_games = {
         .entrypoint_address = get_entrypoint_address(),
         .entrypoint = recomp_entrypoint,
 #if defined(__SWITCH__)
-        .on_init_callback = nx_language_on_init,
+        .on_init_callback = nx_game_on_init,
 #endif
     },
 };
