@@ -205,6 +205,11 @@ void nx_language_add_option(recomp::config::Config& general) {
         });
 }
 
+// The game's RDRAM, for the other parts of the port that read the game's state (nx_textures.cpp); null until it runs.
+uint8_t *nx_game_rdram() {
+    return game_rdram;
+}
+
 // The game entry's on_init_callback (main.cpp): after the runtime loaded the North American ROM, before the game runs.
 void nx_language_on_init(uint8_t *rdram, recomp_context *) {
     game_rdram = rdram;

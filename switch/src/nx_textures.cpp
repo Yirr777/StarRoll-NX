@@ -5,8 +5,8 @@
 //   assets/button-prompts/switch and assets/button-prompts/gamecube (switch/art/make_button_prompts.py draws them, our
 //   own art). As Party Board NX (MP4) does, the glyphs follow the controller: the Switch's for a Switch controller, the
 //   GameCube's for one on Nintendo's adapter, the game's own for Nintendo Switch Online's N64 controller. General >
-//   Button Prompts: Switch (that) or Original (always the game's). Whose controller: player 1's, the console's Joy-Con
-//   in handheld mode.
+//   Button Prompts: Switch (that) or Original (always the game's). Whose controller: on a board the player whose turn
+//   it is, elsewhere port 1's (the console's Joy-Con in handheld mode), as Party Board NX does (prompts_port).
 // - HD textures (Graphics > HD Textures: Off, Docked Only, Always): every RT64 pack in textures/ beside the .nro, a
 //   folder with its rt64.json or a .rtz/.zip, loaded in name order (the first wins where two replace one texture).
 //   Docked Only drops them in handheld mode, where memory and the GPU are tighter, as Party Board NX does.
@@ -27,6 +27,8 @@
 #include <vector>
 
 #include "librecomp/config.hpp"
+
+uint8_t* nx_game_rdram(); // nx_language.cpp: the game's RDRAM, once it runs
 
 #ifndef MP_DIR
 #define MP_DIR "sdmc:/switch/" NX_APP_ID
@@ -62,20 +64,44 @@ namespace {
         return appletGetOperationMode() == AppletOperationMode_Console;
     }
 
-    // Player 1's controller: the console's Joy-Con in handheld mode, else the first slot.
-    u32 player1_styles() {
-        if (!docked()) {
+    // A controller port's styles: port 1 is the console's Joy-Con in handheld mode, else each port its slot.
+    u32 port_styles(int port) {
+        if (port == 0 && !docked()) {
             const u32 handheld = hidGetNpadStyleSet(HidNpadIdType_Handheld);
             if (handheld != 0)
                 return handheld;
         }
-        return hidGetNpadStyleSet(HidNpadIdType_No1);
+        return hidGetNpadStyleSet((HidNpadIdType)(HidNpadIdType_No1 + port));
+    }
+
+    // Whose controller the glyphs are drawn for, as Party Board NX (MP4) chooses: on a board the player whose turn it
+    // is, if a person plays them, so in a mixed party each sees their own buttons on their turn; everywhere else
+    // (minigames, menus, results) every player sees the same screen, which port 1 runs. From the game's RAM:
+    // GwSystem.curPlayerIndex (0x800ED5C0 + 0x1C), GwPlayer[4] (0x800F32B0, 0x30 each: port at 3, flags at 6 with bit 0
+    // for the computer), and the overlay playing (omOvlGotoEx's, 0x800F09F4): the boards 0x36-0x3D and their events
+    // 0x45-0x5F.
+    int prompts_port() {
+        const uint8_t* ram = nx_game_rdram();
+        if (ram == nullptr)
+            return 0;
+        auto u8_at = [&](uint32_t addr) { return ram[(addr - 0x80000000u) ^ 3]; };
+        auto s16_at = [&](uint32_t addr) { return (int16_t)*(const uint16_t*)(ram + ((addr - 0x80000000u) ^ 2)); };
+        auto s32_at = [&](uint32_t addr) { return *(const int32_t*)(ram + (addr - 0x80000000u)); };
+        const int32_t overlay = s32_at(0x800F09F4);
+        const bool board = (overlay >= 0x36 && overlay <= 0x3D) || (overlay >= 0x45 && overlay <= 0x5F);
+        const int player = s16_at(0x800ED5C0 + 0x1C);
+        if (!board || player < 0 || player >= 4)
+            return 0;
+        const uint32_t gw = 0x800F32B0 + 0x30 * player;
+        const int port = u8_at(gw + 3);
+        const bool computer = (u8_at(gw + 7) & 1) != 0; // flags, a u16 at 6: bit 0 is its low byte, at 7
+        return computer || port < 0 || port >= 4 ? 0 : port;
     }
 
     std::string wanted_prompts() {
         if (prompts.load() == (uint32_t)Prompts::Original)
             return "";
-        const u32 styles = player1_styles();
+        const u32 styles = port_styles(prompts_port());
         if (styles & HidNpadStyleTag_NpadGc)
             return "gamecube";
         if (styles & HidNpadStyleTag_NpadLagon)
@@ -105,7 +131,7 @@ namespace {
 }
 
 // Whether the packs to load changed (RT64's thread asks before each frame's display lists): the settings, the
-// controller of player 1, or the dock. Checked by RT64's thread itself, ten times a second at most.
+// controller the glyphs are for (prompts_port), or the dock. Checked by RT64's thread itself, ten times a second at most.
 bool nx_texture_packs_changed() {
     static u64 last_check = 0;
     const u64 now = armGetSystemTick();
