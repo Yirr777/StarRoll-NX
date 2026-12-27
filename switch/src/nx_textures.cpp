@@ -1,12 +1,11 @@
-// The Switch port's texture packs, which RT64 puts ahead of the mods' ones (RecompFrontend's rt64_render_context.cpp):
+// The Switch port's texture packs, which RT64 puts ahead of the mods' ones (RecompFrontend's rt64_render_context.cpp),
+// and the choice of button prompts:
 //
-// - Button prompts. The game draws its button glyphs as the N64 controller's (A blue, B green, the yellow C buttons,
-//   Z, the red Start). Packs beside the .nro swap them for a Switch controller's, by RT64's texture hashes:
-//   assets/button-prompts/switch and assets/button-prompts/gamecube (switch/art/make_button_prompts.py draws them, our
-//   own art). As Party Board NX (MP4) does, the glyphs follow the controller: the Switch's for a Switch controller, the
-//   GameCube's for one on Nintendo's adapter, the game's own for Nintendo Switch Online's N64 controller. General >
-//   Button Prompts: Switch (that) or Original (always the game's). Whose controller: on a board the player whose turn
-//   it is, elsewhere port 1's (the console's Joy-Con in handheld mode), as Party Board NX does (prompts_port).
+// - Button prompts (General > Button Prompts: Switch or Original): which of the game's button glyphs to show,
+//   nx_prompts_wanted, which nx_glyphs.cpp draws into the game's font. As Party Board NX (MP4) does, the glyphs follow
+//   the controller: the Switch's for a Switch controller, the GameCube's for one on Nintendo's adapter, the game's own
+//   for Nintendo Switch Online's N64 controller; on a board the controller of the player whose turn it is, elsewhere
+//   port 1's (the console's Joy-Con in handheld mode) (prompts_port).
 // - HD textures (Graphics > HD Textures: Off, Docked Only, Always): every RT64 pack in textures/ beside the .nro, a
 //   folder with its rt64.json or a .rtz/.zip, loaded in name order (the first wins where two replace one texture).
 //   Docked Only drops them in handheld mode, where memory and the GPU are tighter, as Party Board NX does.
@@ -57,7 +56,6 @@ namespace {
 
     // What the last load used, to load again only when it changes.
     std::mutex state_mutex;
-    std::string shown_prompts = "?"; // "switch", "gamecube" or "" (the game's own)
     bool shown_hd = false;
 
     bool docked() {
@@ -130,8 +128,7 @@ namespace {
     }
 }
 
-// Whether the packs to load changed (RT64's thread asks before each frame's display lists): the settings, the
-// controller the glyphs are for (prompts_port), or the dock. Checked by RT64's thread itself, ten times a second at most.
+// Whether the packs to load changed (RT64's thread asks before each frame's display lists): the setting or the dock. Checked by RT64's thread itself, ten times a second at most.
 bool nx_texture_packs_changed() {
     static u64 last_check = 0;
     const u64 now = armGetSystemTick();
@@ -140,29 +137,24 @@ bool nx_texture_packs_changed() {
     last_check = now;
     changed.store(false);
     std::lock_guard<std::mutex> lock(state_mutex);
-    const std::string want_prompts = wanted_prompts();
     const bool want_hd = wanted_hd();
-    if (want_prompts == shown_prompts && want_hd == shown_hd)
+    if (want_hd == shown_hd)
         return false;
-    printf("[nx] texture packs: button prompts %s, HD textures %s\n",
-        want_prompts.empty() ? "original" : want_prompts.c_str(), want_hd ? "on" : "off");
-    shown_prompts = want_prompts;
+    printf("[nx] texture packs: HD textures %s\n", want_hd ? "on" : "off");
     shown_hd = want_hd;
     return true;
 }
 
-// The packs, first ones winning: the button prompts, then the HD packs in name order.
+// Which button glyphs to show now (nx_glyphs.cpp asks from the game's thread): "switch", "gamecube" or "".
+std::string nx_prompts_wanted() {
+    return wanted_prompts();
+}
+
+// The packs, first ones winning: the HD packs in name order.
 std::vector<std::filesystem::path> nx_texture_pack_dirs() {
     std::vector<std::filesystem::path> dirs;
     std::lock_guard<std::mutex> lock(state_mutex);
     std::error_code ec;
-    if (!shown_prompts.empty()) {
-        const std::filesystem::path pack = std::filesystem::path(MP_DIR "/assets/button-prompts") / shown_prompts;
-        if (is_pack(pack))
-            dirs.push_back(pack);
-        else
-            printf("[nx] no button prompt pack at %s\n", pack.string().c_str());
-    }
     if (shown_hd) {
         std::vector<std::filesystem::path> packs;
         for (const auto& entry : std::filesystem::directory_iterator(MP_DIR "/textures", ec))
@@ -206,7 +198,6 @@ void nx_textures_add_options(recomp::config::Config& general, recomp::config::Co
             recomp::config::OptionChangeContext change_context) {
             if (change_context != recomp::config::OptionChangeContext::Temporary) {
                 prompts.store(as_enum(cur_value, (uint32_t)Prompts::Switch));
-                changed.store(true);
             }
         });
 

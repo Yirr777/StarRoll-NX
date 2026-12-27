@@ -398,6 +398,7 @@ bool nx_input_lone_joycon_start_held() {
 }
 
 void nx_fps_poll(); // nx_fps.cpp
+void nx_glyphs_poll(); // nx_glyphs.cpp
 
 void nx_input_poll() {
     recompinput::poll_inputs();
@@ -406,6 +407,7 @@ void nx_input_poll() {
     nx_update_poll();
     nx_language_poll();
     nx_fps_poll();
+    nx_glyphs_poll();
     const u64 now = armGetSystemTick();
     if (armTicksToNs(now - last_controller_check) >= 100000000ull) { // ten times a second is plenty
         last_controller_check = now;
