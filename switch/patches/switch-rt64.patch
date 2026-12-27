@@ -2196,10 +2196,10 @@ index 75800e1..fe2ff44 100755
          refreshRate = windowWrapper->getRefreshRate();
  #   endif
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 320967e..2c799c9 100644
+index 320967e..75ae366 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
-@@ -1,1391 +1,1449 @@
+@@ -1,1391 +1,1450 @@
 -//
 -// RT64
 -//
@@ -4448,9 +4448,10 @@ index 320967e..2c799c9 100644
 +                    const int64_t statsUs = Timer::deltaMicroseconds(statsStart, Timer::current());
 +                    if (statsUs >= 2000000) {
 +                        const double secs = double(statsUs) / 1000000.0;
-+                        fprintf(stderr, "[perf] fps %.1f game %.1f | gpu %.1f ms renderer %.1f ms workload %.1f ms present %.1f ms | shaders %u\n",
++                        fprintf(stderr, "[perf] fps %.1f game %.1f | gpu %.1f ms renderer %.1f ms matching %.1f ms workload %.1f ms present %.1f ms | shaders %u\n",
 +                            statsPresents / secs, double(present.drawnWorkloadId - statsFirstWorkload) / secs,
 +                            ext.workloadQueue->rendererGPUProfiler.average(), ext.workloadQueue->rendererCPUProfiler.average(),
++                            ext.workloadQueue->matchingProfiler.average(),
 +                            ext.workloadQueue->workloadProfiler.average(), presentProfiler.average(),
 +                            ext.workloadQueue->ext.rasterShaderCache->shaderCount());
 +                        statsStart = Timer::current();
