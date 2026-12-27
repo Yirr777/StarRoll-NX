@@ -1,0 +1,298 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b7b0030..9d93f21 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -94,6 +94,9 @@ elseif (APPLE)
+         set (DXC "DYLD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/arm64:${ZLIB_PATH}" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/arm64/dxc-macos")
+         set (SPIRVCROSS "DYLD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/spirv-cross/lib/arm64:$ENV{DYLD_LIBRARY_PATH}" "${PROJECT_SOURCE_DIR}/src/contrib/spirv-cross/bin/arm64/spirv-cross")
+     endif()
++elseif (NINTENDO_SWITCH AND CMAKE_HOST_SYSTEM_NAME MATCHES "Windows|MSYS|MINGW")
++    # Cross-compiled on Windows: the host's dxc.
++    set (DXC "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc.exe")
+ else()
+     if (CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+         set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/x64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc-linux")
+@@ -127,10 +130,13 @@ set(ZSTD_LEGACY_SUPPORT OFF)
+ set(ZSTD_BUILD_STATIC ON)
+ set(ZSTD_BUILD_SHARED OFF)
+ 
+-add_subdirectory(src/tools/file_to_c)
++# A cross build (Nintendo Switch) brings a file_to_c built for the host, imported under this name.
++if (NOT TARGET file_to_c)
++    add_subdirectory(src/tools/file_to_c)
++endif()
+ add_subdirectory(src/contrib/re-spirv)
+-# A browser has no native file dialogs.
+-if (NOT EMSCRIPTEN)
++# A browser has no native file dialogs, nor has a Switch.
++if (NOT EMSCRIPTEN AND NOT NINTENDO_SWITCH)
+     add_subdirectory(src/contrib/nativefiledialog-extended)
+ endif()
+ add_subdirectory(src/contrib/zstd/build/cmake)
+@@ -421,6 +427,8 @@ elseif (EMSCRIPTEN)
+     add_compile_options("-sUSE_SDL=2")
+     set(SDL2_LIBRARIES "-sUSE_SDL=2")
+     set(SDL2_INCLUDE_DIRS "${EMSCRIPTEN_SYSROOT}/include/SDL2")
++elseif (NINTENDO_SWITCH)
++    # devkitPro's portlibs (switch/switch.cmake sets them).
+ else()
+     find_package(SDL2 REQUIRED)
+ endif()
+@@ -678,7 +686,7 @@ endif()
+ 
+ # Add common libraries.
+ target_link_libraries(rt64 re-spirv)
+-if (NOT EMSCRIPTEN)
++if (NOT EMSCRIPTEN AND NOT NINTENDO_SWITCH)
+     target_link_libraries(rt64 nfd)
+ endif()
+ target_link_libraries(rt64 libzstd_static)
+diff --git a/src/common/rt64_mapped_file.cpp b/src/common/rt64_mapped_file.cpp
+index c5e9978..8fc2426 100644
+--- a/src/common/rt64_mapped_file.cpp
++++ b/src/common/rt64_mapped_file.cpp
+@@ -6,6 +6,8 @@
+ 
+ #if !defined(_WIN32)
+ #   include <cstring>
++#   include <cstdlib>
++#   include <cerrno>
+ #   include <cstdio>
+ #   include <fcntl.h>
+ #   include <unistd.h>
+@@ -35,7 +37,11 @@ namespace RT64 {
+         }
+ #   else
+         if (fileView != MAP_FAILED) {
++#       if defined(__SWITCH__)
++            free(fileView);
++#       else
+             munmap(fileView, fileSize);
++#       endif
+         }
+ 
+         if (fileHandle != -1) {
+@@ -95,7 +101,15 @@ namespace RT64 {
+             return false;
+         }
+ 
++#   if defined(__SWITCH__)
++        fileView = malloc(fileSize > 0 ? size_t(fileSize) : 1);
++        if ((fileView != nullptr) && ((lseek(fileHandle, 0, SEEK_SET) != 0) || (read(fileHandle, fileView, size_t(fileSize)) != ssize_t(fileSize)))) {
++            free(fileView);
++            fileView = nullptr;
++        }
++#   else
+         fileView = mmap(nullptr, fileSize, PROT_READ, MAP_PRIVATE, fileHandle, 0);
++#   endif
+         if (fileView == MAP_FAILED) {
+             fprintf(stderr, "mmap failed with error %s.\n", strerror(errno));
+             close(fileHandle);
+diff --git a/src/common/rt64_mapped_file.h b/src/common/rt64_mapped_file.h
+index ff1c45a..4b64cb7 100644
+--- a/src/common/rt64_mapped_file.h
++++ b/src/common/rt64_mapped_file.h
+@@ -8,6 +8,9 @@
+ 
+ #if defined(_WIN32)
+ #   include <Windows.h>
++#elif defined(__SWITCH__)
++#   include <sys/types.h>
++#   define MAP_FAILED nullptr
+ #else
+ #   include <sys/mman.h>
+ #endif
+diff --git a/src/common/rt64_thread.cpp b/src/common/rt64_thread.cpp
+index a7de6b4..b3a9c6d 100644
+--- a/src/common/rt64_thread.cpp
++++ b/src/common/rt64_thread.cpp
+@@ -12,6 +12,8 @@
+ #   include "utf8conv/utf8conv.h"
+ #elif defined(__linux__)
+ #   include <pthread.h>
++#elif defined(__SWITCH__)
++#   include <switch.h>
+ #elif defined(__EMSCRIPTEN__)
+ #   include <emscripten/threading.h>
+ #endif
+@@ -47,6 +49,8 @@ namespace RT64 {
+         SetThreadDescription(GetCurrentThread(), nameWide.c_str());
+ #   elif defined(__linux__)
+         pthread_setname_np(pthread_self(), str.c_str());
++#   elif defined(__SWITCH__)
++        (void)str; // Horizon threads keep the name they were created with.
+ #   elif defined(__APPLE__)
+         pthread_setname_np(str.c_str());
+ #   elif defined(__EMSCRIPTEN__)
+@@ -59,6 +63,10 @@ namespace RT64 {
+     void Thread::setCurrentThreadPriority(Priority priority) {
+ #   if defined(_WIN32)
+         SetThreadPriority(GetCurrentThread(), toWindowsPriority(priority));
++#   elif defined(__SWITCH__)
++        // Horizon priorities: 0x2C is the main thread's; lower numbers run first.
++        static const int prio[] = { 0x3B, 0x30, 0x2E, 0x2C, 0x2B, 0x2A };
++        svcSetThreadPriority(CUR_THREAD_HANDLE, prio[int(priority) < 6 ? int(priority) : 3]);
+ #   elif defined(__linux__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
+         // On Linux, thread priorities can't be changed under the default scheduler policy (SCHED_OTHER) and the other policies
+         // that are available without root privileges are lower priority. Instead you can set the thread's "nice" value, which ranges
+diff --git a/src/gui/rt64_file_dialog.cpp b/src/gui/rt64_file_dialog.cpp
+index ed1138c..3a3193f 100644
+--- a/src/gui/rt64_file_dialog.cpp
++++ b/src/gui/rt64_file_dialog.cpp
+@@ -6,7 +6,7 @@
+ 
+ #include <cassert>
+ 
+-#if defined(__EMSCRIPTEN__)
++#if defined(__EMSCRIPTEN__) || defined(__SWITCH__)
+ namespace RT64 {
+     // A page has no file dialogs of its own: every one is cancelled.
+ 
+diff --git a/src/hle/rt64_application_window.cpp b/src/hle/rt64_application_window.cpp
+index 75800e1..fe2ff44 100755
+--- a/src/hle/rt64_application_window.cpp
++++ b/src/hle/rt64_application_window.cpp
+@@ -16,6 +16,8 @@
+ #   if !defined(RT64_SDL_WINDOW_VULKAN)
+ #      include <X11/extensions/Xrandr.h>
+ #   endif
++#elif defined(__SWITCH__)
++#   include <switch.h>
+ #elif defined(__APPLE__)
+ #   include "rt64_application.h"
+ #   include "apple/rt64_apple.h"
+@@ -81,6 +83,11 @@ namespace RT64 {
+ 
+     void ApplicationWindow::setup(const char *windowTitle, Listener *listener) {
+         assert(windowTitle != nullptr);
++#   if defined(__SWITCH__)
++        // Horizon has a single full-screen layer: the default NWindow.
++        setup(nwindowGetDefault(), listener, 0);
++    }
++#   else
+ #   if defined(__EMSCRIPTEN__)
+         // A page has no windows to open: draw on its canvas.
+         setup(RenderWindow("#canvas"), listener, 0);
+@@ -175,6 +182,7 @@ namespace RT64 {
+ #   endif
+ #   endif
+     }
++#   endif
+ 
+     void ApplicationWindow::setFullScreen(bool newFullScreen) {
+         if (newFullScreen == fullScreen) {
+@@ -338,6 +346,8 @@ namespace RT64 {
+         }
+ 
+         XRRFreeScreenResources(screenResources);
++#   elif defined(__SWITCH__)
++        refreshRate = 60;
+ #   elif defined(__APPLE__)
+         refreshRate = windowWrapper->getRefreshRate();
+ #   endif
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+index 320967e..4186799 100644
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -2,6 +2,7 @@
+ // RT64
+ //
+ 
++#include <thread>
+ #include "rt64_present_queue.h"
+ 
+ #include "common/rt64_thread.h"
+@@ -13,6 +14,7 @@
+ 
+ #include "rt64_display_refresh.h"
+ #include "rt64_workload_queue.h"
++#include "render/rt64_raster_shader_cache.h"
+ 
+ #if defined(_WIN32)
+ #   ifndef NOMINMAX
+@@ -65,6 +67,12 @@ namespace RT64 {
+         do {
+             const std::scoped_lock lock(cursorMutex);
+             waitForBarrier = (nextWriteCursor == barrierCursor);
++#       if defined(__SWITCH__)
++            // Horizon does not time-slice threads of equal priority: let the queue thread run.
++            if (waitForBarrier) {
++                std::this_thread::yield();
++            }
++#       endif
+         } while (waitForBarrier);
+ 
+         // Modify the cursor and notify anything waiting on the queue.
+@@ -808,6 +816,28 @@ namespace RT64 {
+                 PhaseTimer phaseTimer(this, PhasePresent);
+                 swapChainValid = ext.swapChain->present(swapChainIndex, &waitSemaphore, 1);
+                 presentProfiler.logAndRestart();
++#           if defined(__SWITCH__)
++                // The Switch port's performance line, every 2 s in the log: presents and game frames (workloads) a
++                // second, and the averages of the GPU's and the renderer's time a frame, the present's, the shaders built.
++                {
++                    static Timestamp statsStart = Timer::current();
++                    static uint32_t statsPresents = 0;
++                    static uint64_t statsFirstWorkload = present.drawnWorkloadId;
++                    statsPresents++;
++                    const int64_t statsUs = Timer::deltaMicroseconds(statsStart, Timer::current());
++                    if (statsUs >= 2000000) {
++                        const double secs = double(statsUs) / 1000000.0;
++                        fprintf(stderr, "[perf] fps %.1f game %.1f | gpu %.1f ms renderer %.1f ms workload %.1f ms present %.1f ms | shaders %u\n",
++                            statsPresents / secs, double(present.drawnWorkloadId - statsFirstWorkload) / secs,
++                            ext.workloadQueue->rendererGPUProfiler.average(), ext.workloadQueue->rendererCPUProfiler.average(),
++                            ext.workloadQueue->workloadProfiler.average(), presentProfiler.average(),
++                            ext.workloadQueue->ext.rasterShaderCache->shaderCount());
++                        statsStart = Timer::current();
++                        statsPresents = 0;
++                        statsFirstWorkload = present.drawnWorkloadId;
++                    }
++                }
++#           endif
+             }
+         }
+ 
+diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
+index 83473cc..63c72e3 100644
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -2,6 +2,7 @@
+ // RT64
+ //
+ 
++#include <thread>
+ #include "rt64_workload_queue.h"
+ 
+ #include "common/rt64_thread.h"
+@@ -85,6 +86,12 @@ namespace RT64 {
+         do {
+             const std::scoped_lock lock(cursorMutex);
+             waitForBarrier = (nextWriteCursor == barrierCursor);
++#       if defined(__SWITCH__)
++            // Horizon does not time-slice threads of equal priority: let the queue thread run.
++            if (waitForBarrier) {
++                std::this_thread::yield();
++            }
++#       endif
+         } while (waitForBarrier);
+ 
+         // Modify the cursor and notify anything waiting on the queue.
+diff --git a/src/render/rt64_raster_shader_cache.cpp b/src/render/rt64_raster_shader_cache.cpp
+index be86461..2992825 100644
+--- a/src/render/rt64_raster_shader_cache.cpp
++++ b/src/render/rt64_raster_shader_cache.cpp
+@@ -763,6 +763,14 @@ namespace RT64 {
+         do {
+             std::unique_lock<std::mutex> queueLock(descQueueMutex);
+             keepWaiting = (descQueueActiveCount > 0);
++#       if defined(__SWITCH__)
++            // Horizon does not time-slice: spinning here starves the idle-priority compilation threads
++            // this loop waits for, if they share the core. Sleep so they can run.
++            if (keepWaiting) {
++                queueLock.unlock();
++                Thread::sleepMilliseconds(1);
++            }
++#       endif
+         } while (keepWaiting);
+     }
+ 

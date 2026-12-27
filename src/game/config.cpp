@@ -28,6 +28,13 @@
 #include "../../lib/mario-party-engine/src/window_text.h"
 #include "marioparty.h"
 
+#if defined(__SWITCH__)
+void nx_input_set_bindings(); // switch/src/nx_input.cpp
+void nx_options_add(recomp::config::Config& general, recomp::config::Config& graphics); // switch/src/nx_options.cpp
+void nx_textures_add_options(recomp::config::Config& general, recomp::config::Config& graphics); // nx_textures.cpp
+void nx_update_add_option(recomp::config::Config& general); // nx_update.cpp
+#endif
+
 
 namespace {
     enum class Zoom2DBackgrounds {
@@ -70,18 +77,33 @@ void marioparty::init_config() {
 
     recompui::config::GeneralTabOptions general_options{};
     general_options.has_rumble_strength = true;
+#if defined(__SWITCH__)
+    // No gyro aiming nor mouse on the console.
+    general_options.has_gyro_sensitivity = false;
+    general_options.has_mouse_sensitivity = false;
+#else
     general_options.has_gyro_sensitivity = true;
     general_options.has_mouse_sensitivity = true;
+#endif
     recomp::config::Config& general = recompui::config::create_general_tab(general_options);
     mp_board_options::add(general);
     mp_character_models::add(general);
     mp_window_text::add(general);
     mp_fast_forward::add(general);
     mp_default_controls::set();
+#if defined(__SWITCH__)
+    // After the engine's defaults, which would otherwise put the game's B and the menus' Back on the right face button.
+    nx_input_set_bindings();
+#endif
     recompui::config::create_controls_tab();
     recomp::config::Config& graphics = recompui::config::create_graphics_tab();
     mp_texture_filter::default_nearest(graphics);
     mp_input_lag::add(graphics);
+#if defined(__SWITCH__)
+    nx_options_add(general, graphics);
+    nx_textures_add_options(general, graphics);
+    nx_update_add_option(general);
+#endif
     mp_background_colors::add(graphics);
     graphics.add_enum_option(
         zoom_2d_bg_option,

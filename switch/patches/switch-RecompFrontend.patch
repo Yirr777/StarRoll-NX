@@ -1,0 +1,453 @@
+diff --git a/recompinput/src/input_types.cpp b/recompinput/src/input_types.cpp
+index 4e5e507..87820fc 100644
+--- a/recompinput/src/input_types.cpp
++++ b/recompinput/src/input_types.cpp
+@@ -88,6 +88,38 @@ const std::string& get_game_input_enum_name(GameInput input) {
+ }
+ 
+ static std::string controller_button_to_string(SDL_GameControllerButton button) {
++#if defined(__SWITCH__)
++    // devkitPro's SDL names the face buttons by position (its A is the bottom one, printed B on a Switch controller),
++    // and the console's controllers want Nintendo's own glyphs.
++    switch (button) {
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_A:
++        return PF_GAMEPAD_B;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_B:
++        return PF_GAMEPAD_A;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_X:
++        return PF_GAMEPAD_Y;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_Y:
++        return PF_GAMEPAD_X;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_BACK:
++        return PF_NINTENDO_MINUS;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_START:
++        return PF_NINTENDO_PLUS;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
++        return PF_NINTENDO_LEFT_SHOULDER;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
++        return PF_NINTENDO_RIGHT_SHOULDER;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_DPAD_UP:
++        return PF_NINTENDO_DPAD_UP;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_DPAD_DOWN:
++        return PF_NINTENDO_DPAD_DOWN;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_DPAD_LEFT:
++        return PF_NINTENDO_DPAD_LEFT;
++    case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
++        return PF_NINTENDO_DPAD_RIGHT;
++    default:
++        break;
++    }
++#endif
+     switch (button) {
+     case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_A:
+         return PF_GAMEPAD_A;
+@@ -241,10 +273,17 @@ static std::string controller_axis_to_string(int axis) {
+         return positive ? PF_ANALOG_R_RIGHT : PF_ANALOG_R_LEFT;
+     case SDL_GameControllerAxis::SDL_CONTROLLER_AXIS_RIGHTY:
+         return positive ? PF_ANALOG_R_DOWN : PF_ANALOG_R_UP;
++#if defined(__SWITCH__)
++    case SDL_GameControllerAxis::SDL_CONTROLLER_AXIS_TRIGGERLEFT:
++        return PF_NINTENDO_LEFT_TRIGGER;
++    case SDL_GameControllerAxis::SDL_CONTROLLER_AXIS_TRIGGERRIGHT:
++        return PF_NINTENDO_RIGHT_TRIGGER;
++#else
+     case SDL_GameControllerAxis::SDL_CONTROLLER_AXIS_TRIGGERLEFT:
+         return positive ? PF_XBOX_LEFT_TRIGGER : PF_XBOX_LEFT_TRIGGER_PULL;
+     case SDL_GameControllerAxis::SDL_CONTROLLER_AXIS_TRIGGERRIGHT:
+         return positive ? PF_XBOX_RIGHT_TRIGGER : PF_XBOX_RIGHT_TRIGGER_PULL;
++#endif
+     default:
+         return recompinput::unknown_device_input;
+         //! Does not render correctly. Have not encountered any unknown axis yet.
+diff --git a/recompui/include/recompui/config.h b/recompui/include/recompui/config.h
+index d11aa74..26d81f5 100644
+--- a/recompui/include/recompui/config.h
++++ b/recompui/include/recompui/config.h
+@@ -52,6 +52,8 @@ namespace recompui {
+             namespace options {
+                 inline const std::string developer_mode = "developer_mode";
+                 inline const std::string res_option = "res_option";
++                // Switch: the resolution while docked; res_option is the handheld one there.
++                inline const std::string res_docked_option = "res_docked_option";
+                 inline const std::string wm_option = "wm_option";
+                 inline const std::string hr_option = "hr_option";
+                 inline const std::string api_option = "api_option";
+@@ -67,6 +69,8 @@ namespace recompui {
+     
+             void update_msaa_supported(bool supported);
+             void update_refresh_rate(uint32_t refresh_rate);
++            // Switch: applies the resolution of the mode the console is now in (docked or handheld).
++            void operation_mode_changed(bool docked);
+             void toggle_fullscreen();
+         }
+ 
+diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
+index 603418e..c91b5dd 100644
+--- a/recompui/src/base/ui_state.cpp
++++ b/recompui/src/base/ui_state.cpp
+@@ -33,6 +33,10 @@
+ #include "rml_elements/ui_rml_elements.h"
+ #include "util/file.h"
+ 
++#ifdef __SWITCH__
++extern "C" void nx_get_window_size(int *width, int *height);
++#endif
++
+ static std::atomic_bool cursor_enabled = true;
+ 
+ void recompui::open_quit_game_prompt() {
+@@ -240,7 +244,13 @@ public:
+         recompui::apply_color_hack();
+ 
+         int width, height;
++        #ifdef __SWITCH__
++        // No SDL window on Switch (the game's main.cpp): the UI is laid out at the native screen size
++        // (720p handheld, 1080p docked), which nx_platform keeps the default NWindow at.
++        nx_get_window_size(&width, &height);
++#else
+         SDL_GetWindowSizeInPixels(window, &width, &height);
++#endif
+         
+         context = Rml::CreateContext("main", Rml::Vector2i(width, height));
+ 
+@@ -499,7 +509,13 @@ std::recursive_mutex ui_state_mutex{};
+ extern SDL_Window* window;
+ 
+ void recompui::get_window_size(int& width, int& height) {
+-    SDL_GetWindowSizeInPixels(window, &width, &height);
++    #ifdef __SWITCH__
++        // No SDL window on Switch (the game's main.cpp): the UI is laid out at the native screen size
++        // (720p handheld, 1080p docked), which nx_platform keeps the default NWindow at.
++        nx_get_window_size(&width, &height);
++#else
++        SDL_GetWindowSizeInPixels(window, &width, &height);
++#endif
+ }
+ 
+ inline const std::string read_file_to_string(std::filesystem::path path) {
+diff --git a/recompui/src/composites/ui_mod_installer.cpp b/recompui/src/composites/ui_mod_installer.cpp
+index 5b9ee59..ec9e0b3 100644
+--- a/recompui/src/composites/ui_mod_installer.cpp
++++ b/recompui/src/composites/ui_mod_installer.cpp
+@@ -15,7 +15,7 @@ namespace recompui {
+         return file_path.extension() == ".so" || file_path.filename().string().find(".so.") != std::string::npos;
+ #elif defined(__APPLE__)
+         return file_path.extension() == ".dylib";
+-#elif defined(__EMSCRIPTEN__)
++#elif defined(__EMSCRIPTEN__) || defined(__SWITCH__)
+         // A page can't load a native library, and mods are off there anyway.
+         return false;
+ #else
+diff --git a/recompui/src/composites/ui_mod_menu.cpp b/recompui/src/composites/ui_mod_menu.cpp
+index 4683572..75e3f83 100644
+--- a/recompui/src/composites/ui_mod_menu.cpp
++++ b/recompui/src/composites/ui_mod_menu.cpp
+@@ -298,7 +298,7 @@ void ModMenu::open_mods_folder() {
+ #elif defined(__APPLE__)
+     std::string command = "open \"" + mods_directory.string() + "\"";
+     std::system(command.c_str());
+-#elif defined(__EMSCRIPTEN__)
++#elif defined(__EMSCRIPTEN__) || defined(__SWITCH__)
+     // A page has no folders to show; mods are off there anyway.
+     (void)mods_directory;
+ #else
+diff --git a/recompui/src/composites/ui_player_card.cpp b/recompui/src/composites/ui_player_card.cpp
+index 7a75884..aaf635b 100644
+--- a/recompui/src/composites/ui_player_card.cpp
++++ b/recompui/src/composites/ui_player_card.cpp
+@@ -216,6 +216,9 @@ void PlayerCard::update_player_card_icon() {
+ }
+ 
+ void PlayerCard::create_add_multiplayer_pill() {
++#if defined(__SWITCH__)
++    return; // the pill gives a player the keyboard, which the console doesn't have
++#endif
+     if (multiplayer_pill != nullptr) {
+         return;
+     }
+diff --git a/recompui/src/config/ui_config_page_controls.cpp b/recompui/src/config/ui_config_page_controls.cpp
+index cfaf757..2c5d0d0 100644
+--- a/recompui/src/config/ui_config_page_controls.cpp
++++ b/recompui/src/config/ui_config_page_controls.cpp
+@@ -9,6 +9,10 @@
+ #include "recompinput/profiles.h"
+ #include "recompui/config.h"
+ 
++#if defined(__SWITCH__)
++extern "C" void nx_show_controller_screen(); // switch/src/nx_input.cpp
++#endif
++
+ namespace recompui {
+ 
+ ConfigPageControls *controls_page = nullptr;
+@@ -490,7 +494,15 @@ void ConfigPageControls::render_footer() {
+         footer_left->clear_children();
+         // The toggle shows too for a controller player who also has the keyboard (recompinput's
+         // controller_player_has_keyboard), whose keyboard keys could otherwise not be seen or changed.
++#if defined(__SWITCH__)
++        // No keyboard on the console: only the controller's bindings. In the keyboard toggle's place, the system's
++        // controller screen, as Party Board NX (MP4) has it (switch/src/nx_input.cpp).
++        auto connect_button = context.create_element<Button>(footer_left, "Connect Controllers", ButtonStyle::Secondary);
++        connect_button->add_pressed_callback([]() { nx_show_controller_screen(); });
++        if (false) {
++#else
+         if (!multiplayer_enabled || recompinput::profiles::controller_player_has_keyboard(selected_player)) {
++#endif
+             keyboard_toggle = context.create_element<IconToggle>(footer_left, "icons/Cont.svg", "icons/Keyboard.svg", ToggleSize::Large);
+             keyboard_toggle->set_checked(single_player_show_keyboard_mappings);
+             keyboard_toggle->add_checked_callback([this](bool checked) {
+diff --git a/recompui/src/config/ui_config_tab_general.cpp b/recompui/src/config/ui_config_tab_general.cpp
+index 296ce0e..60edfc3 100644
+--- a/recompui/src/config/ui_config_tab_general.cpp
++++ b/recompui/src/config/ui_config_tab_general.cpp
+@@ -137,6 +137,9 @@ namespace config {
+             "<b>This setting does not affect keyboard input.</b>",
+             background_input_options,
+             BackgroundInputMode::On
++#if defined(__SWITCH__)
++            , true // the console runs one game at a time, always in focus
++#endif
+         );
+ 
+         return config;
+diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
+index 7ec39a1..07e990f 100644
+--- a/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -1,3 +1,5 @@
++#include <atomic>
++
+ #include "librecomp/config.hpp"
+ #include "recompui/config.h"
+ #include "recompui/renderer.h"
+@@ -178,10 +180,20 @@ namespace recompui {
+                 "<recomp-color primary>Detected display refresh rate: " + std::to_string(refresh_rate) + "hz</recomp-color>";
+         }
+ 
++#if defined(__SWITCH__)
++        // Whether the console is docked, as switch/src/nx_input.cpp last said (operation_mode_changed).
++        static std::atomic<bool> switch_docked{false};
++#endif
++
+         static void apply_graphics_config() {
+             ultramodern::renderer::GraphicsConfig new_config;
+             new_config.developer_mode = get_graphics_bool_value(graphics::options::developer_mode);
++#if defined(__SWITCH__)
++            new_config.res_option = get_graphics_enum_value<ultramodern::renderer::Resolution>(
++                switch_docked ? graphics::options::res_docked_option : graphics::options::res_option);
++#else
+             new_config.res_option = get_graphics_enum_value<ultramodern::renderer::Resolution>(graphics::options::res_option);
++#endif
+             new_config.wm_option = get_graphics_enum_value<ultramodern::renderer::WindowMode>(graphics::options::wm_option);
+             new_config.hr_option = get_graphics_enum_value<ultramodern::renderer::HUDRatioMode>(graphics::options::hr_option);
+             new_config.api_option = get_graphics_enum_value<ultramodern::renderer::GraphicsApi>(graphics::options::api_option);
+@@ -222,6 +234,17 @@ namespace recompui {
+             }
+         }
+ 
++        void graphics::operation_mode_changed(bool docked) {
++#if defined(__SWITCH__)
++            switch_docked = docked;
++            if (created_graphics_config) {
++                apply_graphics_config();
++            }
++#else
++            (void)docked;
++#endif
++        }
++
+         void graphics::update_refresh_rate(uint32_t refresh_rate) {
+             recomp::config::Config& config = get_graphics_config();
+             std::string framerate_text = get_framerate_text(refresh_rate);
+@@ -254,11 +277,31 @@ namespace recompui {
+ 
+             config.add_enum_option(
+                 graphics::options::res_option,
++#if defined(__SWITCH__)
++                "Resolution (Handheld)",
++#else
+                 "Resolution",
++#endif
+                 "Sets the output resolution of the game. <recomp-color primary>Original</recomp-color> matches the game's original 240p resolution. <recomp-color primary>Original 2x</recomp-color> will render at 480p. <recomp-color primary>Auto</recomp-color> will scale based on the game window's resolution.",
+                 resolution_options,
++#if defined(__SWITCH__)
++                ultramodern::renderer::Resolution::Auto // the screen's native 720p
++#else
++                ultramodern::renderer::Resolution::Auto
++#endif
++            );
++#if defined(__SWITCH__)
++            // Docked, the GPU runs at 768 MHz instead of handheld's 460.8: a resolution of its own, applied when the
++            // console goes into or out of the dock. Auto is the screen's native size, as the window is
++            // (switch/src/nx_platform.cpp): 1080p docked.
++            config.add_enum_option(
++                graphics::options::res_docked_option,
++                "Resolution (Docked)",
++                "The resolution while the console is docked; the one above is used in handheld mode. <recomp-color primary>Original</recomp-color> is 240p, <recomp-color primary>Original 2x</recomp-color> 480p and <recomp-color primary>Auto</recomp-color> the screen's native 1080p.",
++                resolution_options,
+                 ultramodern::renderer::Resolution::Auto
+             );
++#endif
+             {
+                 config.add_option_change_callback(
+                     graphics::options::res_option,
+@@ -278,6 +321,9 @@ namespace recompui {
+                 "Note: <recomp-color primary>4x</recomp-color> downsampling quality at <recomp-color primary>Original 2x</recomp-color> resolution may cause performance issues on low end devices, as it will cause the game to render <recomp-color warning>at almost 4k internal resolution</recomp-color>.",
+                 downsampling_options,
+                 DownsamplingOption::Off
++#if defined(__SWITCH__)
++                , true // rendering above the screen's resolution is far beyond the console's GPU
++#endif
+             );
+             {
+                 config.add_option_change_callback(
+@@ -317,6 +363,9 @@ namespace recompui {
+                 "Sets whether the game should display <recomp-color primary>Windowed</recomp-color> or <recomp-color primary>Fullscreen</recomp-color>. You can also use <recomp-color primary>F11</recomp-color> or <recomp-color primary>Alt + Enter</recomp-color> to toggle this option.",
+                 window_mode_options,
+                 wm_default()
++#if defined(__SWITCH__)
++                , true // the console's screen is always full
++#endif
+             );
+ 
+             config.add_enum_option(
+@@ -324,7 +373,11 @@ namespace recompui {
+                 "Framerate",
+                 get_framerate_text(60),
+                 refresh_rate_options,
++#if defined(__SWITCH__)
++                ultramodern::renderer::RefreshRate::Original // interpolating to 60 doubles RT64's work on the console
++#else
+                 ultramodern::renderer::RefreshRate::Display
++#endif
+             );
+ 
+             config.add_number_option(
+@@ -350,7 +403,12 @@ namespace recompui {
+                 "<br />"
+                 "<recomp-color primary>Note: This option won't be available if your GPU does not support programmable MSAA sample positions, as it is currently required to avoid rendering glitches.</recomp-color>",
+                 antialiasing_options,
++#if defined(__SWITCH__)
++                ultramodern::renderer::Antialiasing::None,
++                true // at the screen's resolution MSAA drops the game far below its 30 fps on the console
++#else
+                 ultramodern::renderer::Antialiasing::MSAA2X
++#endif
+             );
+ 
+             config.add_enum_option(
+diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
+index 25ce0c6..c389056 100644
+--- a/recompui/src/renderer/rt64_render_context.cpp
++++ b/recompui/src/renderer/rt64_render_context.cpp
+@@ -16,6 +16,16 @@
+ #include "concurrentqueue.h"
+ #include <atomic>
+ 
++#if defined(__SWITCH__)
++#include <filesystem>
++#include <vector>
++// The Switch port's own texture packs (switch/src/nx_textures.cpp): its button glyphs and the player's HD packs, put
++// ahead of the mods' ones (none on the console), and where RT64 dumps the game's textures with DUMP_TEXTURES=1.
++bool nx_texture_packs_changed();
++std::vector<std::filesystem::path> nx_texture_pack_dirs();
++std::filesystem::path nx_texture_dump_dir();
++#endif
++
+ using namespace recompui;
+ 
+ static RT64::UserConfiguration::Antialiasing device_max_msaa = RT64::UserConfiguration::Antialiasing::None;
+@@ -355,6 +365,9 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+     // RT64 marks where it reads each display list's commands from, so a load from ROM can wait for a list it would land
+     // on (ultramodern's displaylists.cpp; nullptr, so none, without ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS).
+     app->state->displayListReads = ultramodern::displaylist_reads();
++#if defined(__SWITCH__)
++    app->state->dumpingTexturesDirectory = nx_texture_dump_dir();
++#endif
+ 
+     // Set the application's fullscreen state.
+     app->setFullScreen(cur_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+@@ -522,6 +535,11 @@ void renderer::RT64Context::check_texture_pack_actions() {
+         }, cur_action);
+     }
+ 
++#if defined(__SWITCH__)
++    if (nx_texture_packs_changed()) {
++        packs_changed = true;
++    }
++#endif
+     // If any packs were disabled, unload all packs and load all the active ones.
+     if (packs_changed) {
+         // Sort the enabled texture packs in reverse order so that earlier ones override later ones.
+@@ -542,6 +560,11 @@ void renderer::RT64Context::check_texture_pack_actions() {
+         // Build the path list from the sorted mod list.
+         std::vector<RT64::ReplacementDirectory> replacement_directories;
+         replacement_directories.reserve(enabled_texture_packs.size());
++#if defined(__SWITCH__)
++        for (const std::filesystem::path &dir : nx_texture_pack_dirs()) {
++            replacement_directories.emplace_back(RT64::ReplacementDirectory(dir));
++        }
++#endif
+         for (const std::string &mod_id : sorted_texture_packs) {
+             replacement_directories.emplace_back(RT64::ReplacementDirectory(recomp::mods::get_mod_filename(mod_id)));
+         }
+diff --git a/recompui/src/util/file.cpp b/recompui/src/util/file.cpp
+index 098d3d1..48b20ef 100644
+--- a/recompui/src/util/file.cpp
++++ b/recompui/src/util/file.cpp
+@@ -1,7 +1,7 @@
+ #include "file.h"
+ 
+ #include <SDL.h>
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) && !defined(__SWITCH__)
+ #include "nfd.h"
+ #endif
+ #include "RmlUi/Core.h"
+@@ -11,6 +11,7 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <iomanip>
++#include <cctype>
+ 
+ #if defined(_WIN32)
+ #include <Shlobj.h>
+@@ -129,6 +130,26 @@ namespace recompui {
+             picking = false;
+         }).detach();
+     }
++#elif defined(__SWITCH__)
++    // Horizon has no file dialogs. Load ROM takes the first N64 ROM (.z64, .n64, .v64) in the program's folder, where
++    // the player copies it (the app folder, get_app_folder_path); mods, the other dialog, are off on Switch.
++    static void perform_file_dialog_operation(const std::function<void(bool, const std::filesystem::path&)>& callback) {
++        std::error_code ec;
++        std::filesystem::path found;
++        for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::current_path(ec), ec)) {
++            std::string ext = entry.path().extension().string();
++            for (char& c : ext) c = (char)std::tolower((unsigned char)c);
++            if (entry.is_regular_file(ec) && (ext == ".z64" || ext == ".n64" || ext == ".v64")) {
++                found = entry.path();
++                break;
++            }
++        }
++        callback(!found.empty(), found);
++    }
++
++    static void perform_file_dialog_operation_multiple(const std::function<void(bool, const std::list<std::filesystem::path>&)>& callback) {
++        callback(false, {});
++    }
+ #else
+     static void perform_file_dialog_operation(const std::function<void(bool, const std::filesystem::path&)>& callback) {
+         nfdnchar_t* native_path = nullptr;
+@@ -185,7 +206,10 @@ namespace recompui {
+ 
+         std::filesystem::path recomp_dir{};
+ 
+-#if defined(_WIN32)
++#if defined(__SWITCH__)
++        // The program's folder on the SD card, which the program starts in (the port's nx_platform.cpp chdirs there).
++        return std::filesystem::current_path();
++#elif defined(_WIN32)
+         // Deduce local app data path.
+         PWSTR known_path = NULL;
+         HRESULT result = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, NULL, &known_path);

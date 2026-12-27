@@ -17,7 +17,7 @@
 #include "recomp.h"
 #include "librecomp/helpers.hpp"
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__SWITCH__)  // no online play on the web or the Switch (yet)
 
 #include "engine_native.h"
 #include "menu.h"

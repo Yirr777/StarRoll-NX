@@ -47,3 +47,4 @@ mp1_online_choose = 0x8F0000A4;
 mp1_online_turn = 0x8F0000A8;
 mp1_online_type = 0x8F0000AC;
 recomp_background_colors = 0x8F0000B0;
+mp1_skip_intro = 0x8F0000B4;
