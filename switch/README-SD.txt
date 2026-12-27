@@ -32,9 +32,9 @@ Controls (Nintendo Switch Online's N64 layout)
 - Nintendo Switch Online's N64 controller is supported (untested: C buttons on its C buttons,
   Z on ZL or ZR).
 - A single Joy-Con held sideways: the stick is the Control Stick, the button on the right is A,
-  the bottom one B, the top and left ones C-Up and C-Down, SL = L, SR = R, its trigger = Z;
-  Start is + on the right Joy-Con and a click of the stick on the left one.
-- Fast-forward: press the right stick (R3).
+  the bottom one B, the top and left ones C-Up and C-Down, SL = L, SR = R, L or R = Z;
+  Start is + on the right Joy-Con and ZL on the left one; a click of the stick fast-forwards.
+- Fast-forward: press the right stick (R3), or the stick of a single Joy-Con.
 - Change the buttons in the port's menu (- > Controls).
 
 Graphics
