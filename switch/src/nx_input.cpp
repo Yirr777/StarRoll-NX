@@ -34,6 +34,7 @@
 extern "C" Result nx_size_window_for_mode(bool docked); // nx_platform.cpp
 void nx_options_apply_startup(); // nx_options.cpp
 void nx_update_poll(); // nx_update.cpp
+void nx_language_poll(); // nx_language.cpp
 
 namespace {
     constexpr int Players = 4;
@@ -78,6 +79,66 @@ namespace {
 
     HidNpadIdType npad_of(int player) {
         return static_cast<HidNpadIdType>(HidNpadIdType_No1 + player);
+    }
+
+    // A single Joy-Con held sideways, read by position as Party Board NX (MP4) reads it, with the N64 layout's
+    // positions: A on the right, B at the bottom, C-Up on top, C-Down on the left; SL and SR are L and R, the
+    // Joy-Con's own trigger (on top when sideways) is Z; Start is + on the right Joy-Con and the stick's click on the
+    // left one, whose - opens the port's menu. HID keeps a lone Joy-Con in the JoyDual style in the default
+    // assignment mode, with one half connected: that reads as a single one too. SDL reads it by label, unrotated, so
+    // this replaces what SDL gave for that player. Returns false for any other controller.
+    bool read_single_joycon(HidNpadIdType id, uint16_t *buttons, float *x, float *y) {
+        const u32 styles = hidGetNpadStyleSet(id);
+        if (styles & (HidNpadStyleTag_NpadFullKey | HidNpadStyleTag_NpadHandheld | HidNpadStyleTag_NpadGc
+                      | HidNpadStyleTag_NpadLagon))
+            return false;
+        HidNpadCommonState state;
+        bool left;
+        if (styles & HidNpadStyleTag_NpadJoyDual) {
+            if (hidGetNpadStatesJoyDual(id, &state, 1) == 0)
+                return false;
+            const bool l = (state.attributes & HidNpadAttribute_IsLeftConnected) != 0;
+            const bool r = (state.attributes & HidNpadAttribute_IsRightConnected) != 0;
+            if (l == r)
+                return false;
+            left = l;
+        } else if (styles & HidNpadStyleTag_NpadJoyLeft) {
+            if (hidGetNpadStatesJoyLeft(id, &state, 1) == 0)
+                return false;
+            left = true;
+        } else if (styles & HidNpadStyleTag_NpadJoyRight) {
+            if (hidGetNpadStatesJoyRight(id, &state, 1) == 0)
+                return false;
+            left = false;
+        } else {
+            return false;
+        }
+        if (!(state.attributes & HidNpadAttribute_IsConnected))
+            return false;
+        struct Map { u64 from; uint16_t to; };
+        static const Map left_map[] = {
+            { HidNpadButton_Down, N64_A }, { HidNpadButton_Left, N64_B }, { HidNpadButton_Right, N64_CU },
+            { HidNpadButton_Up, N64_CD }, { HidNpadButton_LeftSL, N64_L }, { HidNpadButton_LeftSR, N64_R },
+            { HidNpadButton_L, N64_Z }, { HidNpadButton_ZL, N64_Z }, { HidNpadButton_StickL, N64_START },
+        };
+        static const Map right_map[] = {
+            { HidNpadButton_X, N64_A }, { HidNpadButton_A, N64_B }, { HidNpadButton_Y, N64_CU },
+            { HidNpadButton_B, N64_CD }, { HidNpadButton_RightSL, N64_L }, { HidNpadButton_RightSR, N64_R },
+            { HidNpadButton_R, N64_Z }, { HidNpadButton_ZR, N64_Z }, { HidNpadButton_Plus, N64_START },
+        };
+        const Map *map = left ? left_map : right_map;
+        uint16_t out = 0;
+        for (size_t i = 0; i < 9; i++)
+            if (state.buttons & map[i].from)
+                out |= map[i].to;
+        *buttons = out;
+        // Sideways, up on the left Joy-Con's stick points left and on the right Joy-Con's points right.
+        const HidAnalogStickState s = left ? state.analog_stick_l : state.analog_stick_r;
+        float sx = (left ? -s.y : s.y) / 32767.0f, sy = (left ? s.x : -s.x) / 32767.0f;
+        recompinput::apply_joystick_deadzone(sx, sy, &sx, &sy);
+        *x = sx < -1.0f ? -1.0f : (sx > 1.0f ? 1.0f : sx);
+        *y = sy < -1.0f ? -1.0f : (sy > 1.0f ? 1.0f : sy);
+        return true;
     }
 
     bool is_gamecube(HidNpadIdType id) {
@@ -288,6 +349,7 @@ void nx_input_poll() {
     recompinput::poll_inputs();
     nx_options_apply_startup();
     nx_update_poll();
+    nx_language_poll();
     const u64 now = armGetSystemTick();
     if (armTicksToNs(now - last_controller_check) >= 100000000ull) { // ten times a second is plenty
         last_controller_check = now;
@@ -301,6 +363,8 @@ bool nx_input_get(int controller_num, uint16_t *buttons, float *x, float *y) {
     bool ok = recompinput::profiles::get_n64_input(controller_num, buttons, x, y);
     if (controller_num >= 0 && controller_num < Players && is_n64(npad_of(controller_num))
         && read_n64(npad_of(controller_num), buttons, x, y))
+        return true;
+    if (controller_num >= 0 && controller_num < Players && read_single_joycon(npad_of(controller_num), buttons, x, y))
         return true;
     if (controller_num >= 0 && controller_num < Players && is_gamecube(npad_of(controller_num))) {
         HidNpadGcState gc;
@@ -321,6 +385,10 @@ void nx_input_rumble(int controller_num, bool on) {
     recompinput::set_rumble(controller_num, on);
     if (controller_num < 0 || controller_num >= Players || !is_gamecube(npad_of(controller_num)))
         return;
+    // The GameCube controller's motor is on or off: only Rumble Strength 0 (General) turns it off.
+    if (on && recompui::config::general::has_rumble_strength_option()
+        && recompui::config::general::get_rumble_strength() <= 0.0)
+        on = false;
     HidVibrationDeviceHandle handle;
     if (R_SUCCEEDED(hidInitializeVibrationDevices(&handle, 1, npad_of(controller_num), HidNpadStyleTag_NpadGc)))
         hidSendVibrationGcErmCommand(handle, on ? HidVibrationGcErmCommand_Start : HidVibrationGcErmCommand_Stop);

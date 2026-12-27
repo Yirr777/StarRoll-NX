@@ -33,6 +33,7 @@ void nx_input_set_bindings(); // switch/src/nx_input.cpp
 void nx_options_add(recomp::config::Config& general, recomp::config::Config& graphics); // switch/src/nx_options.cpp
 void nx_textures_add_options(recomp::config::Config& general, recomp::config::Config& graphics); // nx_textures.cpp
 void nx_update_add_option(recomp::config::Config& general); // nx_update.cpp
+void nx_language_add_option(recomp::config::Config& general); // nx_language.cpp
 #endif
 
 
@@ -103,6 +104,7 @@ void marioparty::init_config() {
     nx_options_add(general, graphics);
     nx_textures_add_options(general, graphics);
     nx_update_add_option(general);
+    nx_language_add_option(general);
 #endif
     mp_background_colors::add(graphics);
     graphics.add_enum_option(

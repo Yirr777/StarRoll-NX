@@ -23,6 +23,11 @@ code recompiled from a ROM; the icon and banner are original drawings (`switch/a
   controller through Nintendo's adapter, and the NSO N64 controller (untested).
 - Up to four players, also in handheld mode; the system's controller screen opens by itself when controllers change,
   or from *Controls > Connect Controllers*.
+- German and French text from the European ROM placed beside the North American one (Language: Auto follows the
+  console). The European ROM's message banks match the North American one's message for message, so they are added
+  to the ROM the game reads and the game's message module is pointed at the chosen one
+  ([switch/src/nx_language.cpp](switch/src/nx_language.cpp)).
+- A single Joy-Con held sideways, read by position (SL/SR as L/R, its trigger as Z).
 - Skip Intro (straight to the title screen), fast-forward on R3.
 - Shader cache on the SD card, so a scene compiles its shaders only once.
 - RT64 HD texture packs from `textures/` (docked only, always, or off).

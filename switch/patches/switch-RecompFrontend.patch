@@ -392,7 +392,7 @@ index 25ce0c6..c389056 100644
              replacement_directories.emplace_back(RT64::ReplacementDirectory(recomp::mods::get_mod_filename(mod_id)));
          }
 diff --git a/recompui/src/util/file.cpp b/recompui/src/util/file.cpp
-index 098d3d1..48b20ef 100644
+index 098d3d1..4c7bcd0 100644
 --- a/recompui/src/util/file.cpp
 +++ b/recompui/src/util/file.cpp
 @@ -1,7 +1,7 @@
@@ -404,21 +404,41 @@ index 098d3d1..48b20ef 100644
  #include "nfd.h"
  #endif
  #include "RmlUi/Core.h"
-@@ -11,6 +11,7 @@
+@@ -11,6 +11,8 @@
  #include <filesystem>
  #include <fstream>
  #include <iomanip>
 +#include <cctype>
++#include <cstdio>
  
  #if defined(_WIN32)
  #include <Shlobj.h>
-@@ -129,6 +130,26 @@ namespace recompui {
+@@ -129,6 +131,48 @@ namespace recompui {
              picking = false;
          }).detach();
      }
 +#elif defined(__SWITCH__)
-+    // Horizon has no file dialogs. Load ROM takes the first N64 ROM (.z64, .n64, .v64) in the program's folder, where
-+    // the player copies it (the app folder, get_app_folder_path); mods, the other dialog, are off on Switch.
++    // Horizon has no file dialogs. Load ROM takes an N64 ROM (.z64, .n64, .v64) in the program's folder, where
++    // the player copies it (the app folder, get_app_folder_path); mods, the other dialog, are off on Switch. A ROM whose
++    // header names North America ('E', the region the recompilation is made from) comes first: a European one beside
++    // it supplies only its languages (the port's nx_language.cpp).
++    static bool rom_is_north_american(const std::filesystem::path& path) {
++        unsigned char h[0x40];
++        FILE* f = fopen(path.string().c_str(), "rb");
++        if (f == nullptr) return false;
++        const bool read = fread(h, 1, sizeof(h), f) == sizeof(h);
++        fclose(f);
++        if (!read) return false;
++        // The first word tells the byte order: 80 37 12 40 (.z64), 37 80 40 12 (.v64), 40 12 37 80 (.n64).
++        unsigned char z[0x40];
++        for (size_t i = 0; i < sizeof(h); i++) {
++            if (h[0] == 0x37) z[i] = h[i ^ 1];
++            else if (h[0] == 0x40) z[i] = h[i ^ 3];
++            else z[i] = h[i];
++        }
++        return z[0x3E] == 'E';
++    }
++
 +    static void perform_file_dialog_operation(const std::function<void(bool, const std::filesystem::path&)>& callback) {
 +        std::error_code ec;
 +        std::filesystem::path found;
@@ -426,8 +446,11 @@ index 098d3d1..48b20ef 100644
 +            std::string ext = entry.path().extension().string();
 +            for (char& c : ext) c = (char)std::tolower((unsigned char)c);
 +            if (entry.is_regular_file(ec) && (ext == ".z64" || ext == ".n64" || ext == ".v64")) {
-+                found = entry.path();
-+                break;
++                if (rom_is_north_american(entry.path())) {
++                    found = entry.path();
++                    break;
++                }
++                if (found.empty()) found = entry.path();
 +            }
 +        }
 +        callback(!found.empty(), found);
@@ -439,7 +462,7 @@ index 098d3d1..48b20ef 100644
  #else
      static void perform_file_dialog_operation(const std::function<void(bool, const std::filesystem::path&)>& callback) {
          nfdnchar_t* native_path = nullptr;
-@@ -185,7 +206,10 @@ namespace recompui {
+@@ -185,7 +229,10 @@ namespace recompui {
  
          std::filesystem::path recomp_dir{};
  

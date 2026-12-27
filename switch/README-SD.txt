@@ -31,6 +31,9 @@ Controls (Nintendo Switch Online's N64 layout)
   Joy-Con off the console; putting the Joy-Con back on gives the one-player screen.
 - Nintendo Switch Online's N64 controller is supported (untested: C buttons on its C buttons,
   Z on ZL or ZR).
+- A single Joy-Con held sideways: the stick is the Control Stick, the button on the right is A,
+  the bottom one B, the top and left ones C-Up and C-Down, SL = L, SR = R, its trigger = Z;
+  Start is + on the right Joy-Con and a click of the stick on the left one.
 - Fast-forward: press the right stick (R3).
 - Change the buttons in the port's menu (- > Controls).
 
@@ -58,6 +61,11 @@ Files
   error, include the newest file in sd:/atmosphere/crash_reports with a bug report.
 - Video capture (hold Capture) works when the port runs as a title (NSP forwarder);
   - > Graphics > Video Capture turns it off.
+
+Languages
+- The game is played from the North American ROM. Put the European ROM (Mario Party (Europe)
+  (En,Fr,De)) beside it too, and - > General > Language offers German and French text:
+  Auto (default) follows the console's language. Pictures with words stay in English.
 
 General options
 - Skip Intro (on by default): goes from the boot straight to the title screen, without the
