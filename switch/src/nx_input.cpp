@@ -81,27 +81,17 @@ namespace {
         return static_cast<HidNpadIdType>(HidNpadIdType_No1 + player);
     }
 
-    // A single Joy-Con held sideways, read by position as Party Board NX (MP4) reads it, with the N64 layout's
-    // positions: A on the right, B at the bottom, C-Up on top, C-Down on the left; SL and SR are L and R, the
-    // Joy-Con's own trigger on top (L or ZL, R or ZR) is Z, and its stick's click holds Fast-Forward (R3 on a whole
-    // controller: nx_input_fast_forward_held). Start is - on the left Joy-Con and + on the right one, as in Party Board
-    // NX: a short press is Start, given to the game when it is let go (lone_joycon_start), and held half a second it
-    // opens the port's menu, which - opens on a whole controller. HID keeps a lone Joy-Con in the JoyDual style in the
-    // default assignment mode, with one half connected: that reads as a single one too. SDL reads it by label,
-    // unrotated, so this replaces what SDL gave for that player. Returns false for any other controller.
-    // Each lone Joy-Con's Start button (- on the left one, + on the right one): when it went down, and until when a short
-    // press is given to the game as Start (a tenth of a second, a few of the game's frames).
-    struct LoneStart { bool down = false; bool menu = false; u64 since = 0; u64 give_until = 0; };
-    LoneStart lone_start[4];
-
-    int npad_index(HidNpadIdType id) {
-        return id >= HidNpadIdType_No1 && id <= HidNpadIdType_No4 ? (int)id - (int)HidNpadIdType_No1 : -1;
-    }
-
-    bool lone_start_given(HidNpadIdType id) {
-        const int i = npad_index(id);
-        return i >= 0 && armGetSystemTick() < lone_start[i].give_until;
-    }
+    // A single Joy-Con held sideways, as Nintendo Switch Online's Nintendo 64 reads it (MarioWiki's table of its
+    // default mapping): by position, the right button is A, the bottom one B, the top one C-Down, the left one C-Left;
+    // SL is Z and SR is R; the N64's L has no button. - or + (whichever the Joy-Con has) is held as a shift: with the
+    // face buttons the four C buttons by position (top C-Up, right C-Right, bottom C-Down, left C-Left), with the
+    // stick's click Z, with L or R (the Joy-Con's top edge) Start, and with ZL or ZR the port's menu (NSO's suspend
+    // menu). The stick's click alone holds Fast-Forward (nx_input_fast_forward_held), which NSO leaves free. HID keeps a
+    // lone Joy-Con in the JoyDual style in the default assignment mode, with one half connected: that reads as a single
+    // one too. SDL reads it by label, unrotated, so this replaces what SDL gave for that player. Returns false for any
+    // other controller.
+    // Whether each lone Joy-Con's menu combination (shift with ZL or ZR) was down at the last poll.
+    bool lone_menu_down[4];
 
     // A single Joy-Con's state, and whether it is the left one; false if the controller is not one Joy-Con alone.
     bool single_joycon_state(HidNpadIdType id, HidNpadCommonState& state, bool& left) {
@@ -136,24 +126,35 @@ namespace {
         bool left;
         if (!single_joycon_state(id, state, left))
             return false;
-        struct Map { u64 from; uint16_t to; };
-        static const Map left_map[] = {
-            { HidNpadButton_Down, N64_A }, { HidNpadButton_Left, N64_B }, { HidNpadButton_Right, N64_CU },
-            { HidNpadButton_Up, N64_CD }, { HidNpadButton_LeftSL, N64_L }, { HidNpadButton_LeftSR, N64_R },
-            { HidNpadButton_L, N64_Z }, { HidNpadButton_ZL, N64_Z },
-        };
-        static const Map right_map[] = {
-            { HidNpadButton_X, N64_A }, { HidNpadButton_A, N64_B }, { HidNpadButton_Y, N64_CU },
-            { HidNpadButton_B, N64_CD }, { HidNpadButton_RightSL, N64_L }, { HidNpadButton_RightSR, N64_R },
-            { HidNpadButton_R, N64_Z }, { HidNpadButton_ZR, N64_Z },
-        };
-        const Map *map = left ? left_map : right_map;
+        // The face buttons by position when held sideways, and the Joy-Con's own buttons.
+        const u64 right = left ? HidNpadButton_Down : HidNpadButton_X;
+        const u64 bottom = left ? HidNpadButton_Left : HidNpadButton_A;
+        const u64 top = left ? HidNpadButton_Right : HidNpadButton_Y;
+        const u64 leftb = left ? HidNpadButton_Up : HidNpadButton_B;
+        const u64 sl = left ? HidNpadButton_LeftSL : HidNpadButton_RightSL;
+        const u64 sr = left ? HidNpadButton_LeftSR : HidNpadButton_RightSR;
+        const u64 shift = left ? HidNpadButton_Minus : HidNpadButton_Plus;
+        const u64 edge = left ? HidNpadButton_L : HidNpadButton_R;
+        const u64 stick = left ? HidNpadButton_StickL : HidNpadButton_StickR;
+        const u64 b = state.buttons;
         uint16_t out = 0;
-        for (size_t i = 0; i < 8; i++)
-            if (state.buttons & map[i].from)
-                out |= map[i].to;
-        if (lone_start_given(id))
-            out |= N64_START;
+        if (b & sl)
+            out |= N64_Z;
+        if (b & sr)
+            out |= N64_R;
+        if (b & shift) {
+            if (b & top) out |= N64_CU;
+            if (b & right) out |= N64_CR;
+            if (b & bottom) out |= N64_CD;
+            if (b & leftb) out |= N64_CL;
+            if (b & stick) out |= N64_Z;
+            if (b & edge) out |= N64_START;
+        } else {
+            if (b & right) out |= N64_A;
+            if (b & bottom) out |= N64_B;
+            if (b & top) out |= N64_CD;
+            if (b & leftb) out |= N64_CL;
+        }
         *buttons = out;
         // Sideways, up on the left Joy-Con's stick points left and on the right Joy-Con's points right.
         const HidAnalogStickState s = left ? state.analog_stick_l : state.analog_stick_r;
@@ -368,31 +369,22 @@ extern "C" void nx_show_controller_screen() {
     last_check = 0; // the screen changes the controllers: start over from what it leaves
 }
 
-// A lone Joy-Con's Start, each poll: a short press goes to the game when let go, a long one opens the menu.
-static void poll_lone_joycon_start() {
-    const u64 now = armGetSystemTick();
+// Each poll: a lone Joy-Con's shift (- or +) with ZL or ZR opens the port's menu, as it opens NSO's suspend menu.
+static void poll_lone_joycon_menu() {
     for (int i = 0; i < Players; i++) {
-        LoneStart& st = lone_start[i];
         HidNpadCommonState state;
         bool left;
         const bool down = single_joycon_state((HidNpadIdType)(HidNpadIdType_No1 + i), state, left)
-                          && (state.buttons & (left ? HidNpadButton_Minus : HidNpadButton_Plus)) != 0;
-        if (down && !st.down) {
-            st.since = now;
-            st.menu = false;
-        } else if (down && !st.menu && armTicksToNs(now - st.since) >= 500000000ull) {
-            st.menu = true;
-            if (!recompinput::game_input_disabled()) // not with the menu or a prompt open already
-                recompui::config::open();
-        } else if (!down && st.down && !st.menu) {
-            st.give_until = now + armNsToTicks(100000000ull);
-        }
-        st.down = down;
+                          && (state.buttons & (left ? HidNpadButton_Minus : HidNpadButton_Plus)) != 0
+                          && (state.buttons & (left ? HidNpadButton_ZL : HidNpadButton_ZR)) != 0;
+        if (down && !lone_menu_down[i] && !recompinput::game_input_disabled()) // not with a menu open already
+            recompui::config::open();
+        lone_menu_down[i] = down;
     }
 }
 
 // RecompFrontend's menu (ui_state.cpp) asks it before - opens the menu: not while a lone left Joy-Con holds -, its
-// Start (poll_lone_joycon_start opens the menu on a long press).
+// shift (poll_lone_joycon_menu opens the menu with - and ZL).
 bool nx_input_lone_joycon_start_held() {
     // Read now, not from the last poll: the menu's event can come before the game's next poll.
     for (int i = 0; i < Players; i++) {
@@ -407,7 +399,7 @@ bool nx_input_lone_joycon_start_held() {
 
 void nx_input_poll() {
     recompinput::poll_inputs();
-    poll_lone_joycon_start();
+    poll_lone_joycon_menu();
     nx_options_apply_startup();
     nx_update_poll();
     nx_language_poll();
@@ -420,6 +412,38 @@ void nx_input_poll() {
     }
 }
 
+// A whole Switch controller (Pro Controller, a pair of Joy-Con, the console in handheld mode) as NSO's Nintendo 64 reads
+// it, beyond what the bindings give (nx_input_set_bindings): X is C-Down and Y C-Left, and with ZR held the four face
+// buttons are the four C buttons by position (X C-Up, A C-Right, B C-Down, Y C-Left), not A and B.
+static void full_controller_c(int controller_num, uint16_t *buttons) {
+    HidNpadCommonState state;
+    const HidNpadIdType id = npad_of(controller_num);
+    const u32 styles = hidGetNpadStyleSet(id);
+    bool got = false;
+    if (styles & HidNpadStyleTag_NpadFullKey) {
+        got = hidGetNpadStatesFullKey(id, &state, 1) != 0;
+    } else if (styles & HidNpadStyleTag_NpadJoyDual) {
+        got = hidGetNpadStatesJoyDual(id, &state, 1) != 0
+              && (state.attributes & HidNpadAttribute_IsLeftConnected)
+              && (state.attributes & HidNpadAttribute_IsRightConnected);
+    }
+    if (!got && controller_num == 0 && (hidGetNpadStyleSet(HidNpadIdType_Handheld) & HidNpadStyleTag_NpadHandheld))
+        got = hidGetNpadStatesHandheld(HidNpadIdType_Handheld, &state, 1) != 0;
+    if (!got || !(state.attributes & HidNpadAttribute_IsConnected))
+        return;
+    const u64 b = state.buttons;
+    if (b & HidNpadButton_ZR) {
+        *buttons &= ~(N64_A | N64_B);
+        if (b & HidNpadButton_X) *buttons |= N64_CU;
+        if (b & HidNpadButton_A) *buttons |= N64_CR;
+        if (b & HidNpadButton_B) *buttons |= N64_CD;
+        if (b & HidNpadButton_Y) *buttons |= N64_CL;
+    } else {
+        if (b & HidNpadButton_X) *buttons |= N64_CD;
+        if (b & HidNpadButton_Y) *buttons |= N64_CL;
+    }
+}
+
 bool nx_input_get(int controller_num, uint16_t *buttons, float *x, float *y) {
     bool ok = recompinput::profiles::get_n64_input(controller_num, buttons, x, y);
     if (controller_num >= 0 && controller_num < Players && is_n64(npad_of(controller_num))
@@ -427,6 +451,8 @@ bool nx_input_get(int controller_num, uint16_t *buttons, float *x, float *y) {
         return true;
     if (controller_num >= 0 && controller_num < Players && read_single_joycon(npad_of(controller_num), buttons, x, y))
         return true;
+    if (ok && controller_num >= 0 && controller_num < Players && !is_gamecube(npad_of(controller_num)))
+        full_controller_c(controller_num, buttons);
     if (controller_num >= 0 && controller_num < Players && is_gamecube(npad_of(controller_num))) {
         HidNpadGcState gc;
         if (hidGetNpadStatesGc(npad_of(controller_num), &gc, 1) != 0) {
@@ -451,8 +477,8 @@ bool nx_input_fast_forward_held() {
         if (!single_joycon_state(npad_of(i), state, left))
             continue;
         const u64 keys = left ? HidNpadButton_StickL : HidNpadButton_StickR;
-        if (state.buttons & keys)
-            return true;
+        if ((state.buttons & keys) && !(state.buttons & (left ? HidNpadButton_Minus : HidNpadButton_Plus)))
+            return true; // with the shift held, the click is Z
     }
     return false;
 }
@@ -524,8 +550,9 @@ void nx_input_rumble(int controller_num, bool on) {
 }
 
 // The Switch's controllers play as Nintendo Switch Online's N64 layout does, as the other N64 recompilations on the
-// Switch (DK64Recomp-NX after PaperBoat-NX): A is A and B is B by their letters, ZL is Z, L is L, R and ZR are R,
-// + is Start, the right stick the C buttons, the D-pad the D-pad; - opens the menu, where A accepts and B goes back.
+// Switch (DK64Recomp-NX after PaperBoat-NX): A is A and B is B by their letters, ZL is Z, L is L, R is R, + is Start,
+// the right stick the C buttons, X C-Down and Y C-Left, ZR with A, B, X or Y the C buttons (full_controller_c), the
+// D-pad the D-pad; - opens the menu (NSO's suspend menu), where A accepts and B goes back.
 // After SDL_Init, whose padConfigureInput named eight players and the standard styles only: GameCube controllers on
 // Nintendo's adapter too, and four players, as the game has (the controller screen and the console's own assignment
 // then stop at four).
@@ -554,8 +581,8 @@ void nx_input_set_bindings() {
     set(GameInput::B,       { InputField::controller_digital(SWITCH_B) });
     set(GameInput::Z,       { InputField::controller_analog(SDL_CONTROLLER_AXIS_TRIGGERLEFT, true) });
     set(GameInput::L,       { InputField::controller_digital(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) });
-    set(GameInput::R,       { InputField::controller_digital(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER),
-                              InputField::controller_analog(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, true) });
+    // ZR is no R: as in NSO, it is held for the C buttons on the face buttons (full_controller_c).
+    set(GameInput::R,       { InputField::controller_digital(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) });
     set(GameInput::START,   { InputField::controller_digital(SDL_CONTROLLER_BUTTON_START) });
     set(GameInput::C_LEFT,  { InputField::controller_analog(SDL_CONTROLLER_AXIS_RIGHTX, false) });
     set(GameInput::C_RIGHT, { InputField::controller_analog(SDL_CONTROLLER_AXIS_RIGHTX, true) });

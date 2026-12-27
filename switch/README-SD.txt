@@ -19,8 +19,10 @@ Install
    SHOW_LAUNCHER=1 in sd:/switch/starroll/env.txt.
 
 Controls (Nintendo Switch Online's N64 layout)
-- A = A, B = B (by their printed letters), ZL = Z, L = L, R or ZR = R, + = Start.
+- A = A, B = B (by their printed letters), ZL = Z, L = L, R = R, + = Start.
 - Left stick = Control Stick, right stick = C buttons, D-pad = D-pad.
+- X = C-Down, Y = C-Left; hold ZR for the four C buttons on X, A, B, Y (C-Up, C-Right,
+  C-Down, C-Left), as in Nintendo Switch Online.
 - - opens the port's menu (graphics, sound, controls); there A accepts and B goes back.
 - The original GameCube controller (Nintendo's adapter) works too: Z = Z, L = L, R = R,
   C stick = C buttons. Its rumble works as on the GameCube.
@@ -31,9 +33,11 @@ Controls (Nintendo Switch Online's N64 layout)
   Joy-Con off the console; putting the Joy-Con back on gives the one-player screen.
 - Nintendo Switch Online's N64 controller is supported (untested: C buttons on its C buttons,
   Z on ZL or ZR).
-- A single Joy-Con held sideways: the stick is the Control Stick, the button on the right is A,
-  the bottom one B, the top and left ones C-Up and C-Down, SL = L, SR = R, L or R = Z;
-  Start is + on the right Joy-Con and ZL on the left one; a click of the stick fast-forwards.
+- A single Joy-Con held sideways, as in Nintendo Switch Online: the stick is the Control Stick,
+  the button on the right is A, the bottom one B, the top one C-Down, the left one C-Left,
+  SL = Z, SR = R. Hold - (left Joy-Con) or + (right Joy-Con) and press: the face buttons for the
+  four C buttons, L/R for Start, ZL/ZR for the port's menu, the stick for Z. A click of the
+  stick alone fast-forwards.
 - Fast-forward: press the right stick (R3), or the stick of a single Joy-Con.
 - Change the buttons in the port's menu (- > Controls).
 
