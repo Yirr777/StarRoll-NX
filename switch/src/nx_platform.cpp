@@ -476,14 +476,18 @@ extern "C" void userAppInit(void) {
     set_up_shader_cache();
     start_clock_keeper();
     // Video capture is set up once the settings are read (nx_options.cpp), so that turned off it keeps its memory free.
-    appletSetMediaPlaybackState(true);
+    // No dimming or sleep while playing. Not appletSetMediaPlaybackState: as a video player the system hides its
+    // notices, such as "screenshot saved" and the recording's.
+    appletSetIdleTimeDetectionExtension(AppletIdleTimeDetectionExtension_ExtendedUnsafe);
+    appletSetAutoSleepDisabled(true);
     // The game keeps its saves, settings and ROM where the program runs from.
     chdir(MP_DIR);
     back_up_saves();
 }
 
 extern "C" void userAppExit(void) {
-    appletSetMediaPlaybackState(false);
+    appletSetAutoSleepDisabled(false);
+    appletSetIdleTimeDetectionExtension(AppletIdleTimeDetectionExtension_None);
     stop_clock_keeper();
     fflush(stdout);
     fflush(stderr);
