@@ -228,7 +228,16 @@ static void clock_keeper(void *) {
                 }
             }
         } else {
-            s_gpu_raised = false; // docked, the system sets its own clock
+            // Docked: 768 MHz, the system's own docked clock, in case the profile it gave the program is lower.
+            s_gpu_raised = false;
+            u32 hz = 0;
+            static u32 reported_docked_hz = 0;
+            if (R_SUCCEEDED(clkrstGetClockRate(&s_gpu_clock, &hz)) && hz != reported_docked_hz) {
+                reported_docked_hz = hz;
+                printf("[nx] docked: GPU clock %u MHz\n", hz / 1000000u);
+            }
+            if (hz != 0 && hz < 768000000u)
+                set_gpu_exact(768000000u);
         }
         for (int i = 0; i < 20 && s_clock_run; i++)
             svcSleepThread(100000000ull);
