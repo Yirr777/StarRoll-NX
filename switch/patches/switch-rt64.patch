@@ -2213,10 +2213,10 @@ index 75800e1..fe2ff44 100755
          refreshRate = windowWrapper->getRefreshRate();
  #   endif
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 320967e..2f84112 100644
+index 320967e..98169dc 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
-@@ -1,1391 +1,1516 @@
+@@ -1,1391 +1,1549 @@
 -//
 -// RT64
 -//
@@ -3652,6 +3652,23 @@ index 320967e..2f84112 100644
 +namespace RT64 {
 +    std::atomic<uint32_t> rt64SwitchSpecializedDraws{0}, rt64SwitchUberDraws{0};
 +}
++#include <mutex>
++// Drawn and shown framebuffers by address since the last [perf] line (rt64_switch_note_drawn: the workload thread).
++static std::mutex rt64SwitchFbMutex;
++static uint32_t rt64SwitchFbAddr[8], rt64SwitchFbDrawn[8], rt64SwitchFbShown[8];
++static void rt64SwitchFbCount(uint32_t address, bool shown) {
++    std::scoped_lock lock(rt64SwitchFbMutex);
++    for (int i = 0; i < 8; i++) {
++        if (rt64SwitchFbAddr[i] == address || (rt64SwitchFbDrawn[i] == 0 && rt64SwitchFbShown[i] == 0)) {
++            rt64SwitchFbAddr[i] = address;
++            (shown ? rt64SwitchFbShown[i] : rt64SwitchFbDrawn[i])++;
++            return;
++        }
++    }
++}
++extern "C" void rt64_switch_note_drawn(uint32_t address) {
++    rt64SwitchFbCount(address, false);
++}
 +static inline double rt64PresentNowMs() {
 +    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 +}
@@ -3867,6 +3884,11 @@ index 320967e..2f84112 100644
 +            }
 +
 +            Framebuffer *presentFb = viFb;
++#       if defined(__SWITCH__)
++            if (viFb != nullptr) {
++                rt64SwitchFbCount(viFb->addressStart, true);
++            }
++#       endif
 +            
 +            // Show the framebuffer the debugger has requested instead.
 +            if (present.debuggerFramebuffer.view) {
@@ -4531,6 +4553,17 @@ index 320967e..2f84112 100644
 +        fprintf(stderr, "[perf] gpu by phase: setup %.2f pre-ops %.2f draws %.2f post-ops %.2f ms | pairs %.1f\n",
 +            rt64_switch_gpu_phases[0], rt64_switch_gpu_phases[1], rt64_switch_gpu_phases[2], rt64_switch_gpu_phases[3],
 +            rt64_switch_gpu_phases[4]);
++        {
++            std::scoped_lock lock(rt64SwitchFbMutex);
++            fprintf(stderr, "[perf] framebuffers (address drawn/shown):");
++            for (int i = 0; i < 8; i++) {
++                if (rt64SwitchFbDrawn[i] != 0 || rt64SwitchFbShown[i] != 0) {
++                    fprintf(stderr, " %06X %u/%u", rt64SwitchFbAddr[i] & 0xFFFFFF, rt64SwitchFbDrawn[i], rt64SwitchFbShown[i]);
++                }
++                rt64SwitchFbAddr[i] = rt64SwitchFbDrawn[i] = rt64SwitchFbShown[i] = 0;
++            }
++            fprintf(stderr, "\n");
++        }
 +        fprintf(stderr, "[perf] draws: specialized %u ubershader %u\n",
 +            RT64::rt64SwitchSpecializedDraws.exchange(0), RT64::rt64SwitchUberDraws.exchange(0));
 +        fprintf(stderr, "[perf] present by part: acquire %.1f record+submit %.1f gpu-wait %.1f pacing %.1f swap-wait %.1f present %.1f ms\n",
@@ -5125,10 +5158,10 @@ index 320967e..2f84112 100644
 +    }
 +};
 diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
-index 83473cc..0d6452b 100644
+index 83473cc..384819d 100644
 --- a/src/hle/rt64_workload_queue.cpp
 +++ b/src/hle/rt64_workload_queue.cpp
-@@ -1,1973 +1,2070 @@
+@@ -1,1973 +1,2076 @@
 -//
 -// RT64
 -//
@@ -7713,6 +7746,9 @@ index 83473cc..0d6452b 100644
 +    // The GPU's own time by phase, averaged over workloads: 0 setup (RSP and vertex processing), 1 framebuffer operations
 +    // and copies before the draws, 2 the draws, 3 operations after them, 4 framebuffer pairs a workload.
 +    extern "C" { volatile float rt64_switch_gpu_phases[5]; }
++    // Where each workload drew (its last pair's color image), counted for the [perf] line: drawn frames the screen
++    // never shows are GPU time for nothing.
++    extern "C" void rt64_switch_note_drawn(uint32_t address);
 +#   define RT64_PHASE_TS(i) ext.workloadGraphicsWorker->commandList->writeTimestamp(switchPhasePool.get(), (i))
 +    static double rt64SectionNowMs() {
 +        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -8380,6 +8416,9 @@ index 83473cc..0d6452b 100644
 +#           endif
 +            }
 +#       if defined(__SWITCH__)
++            if (fbPairCount > 0) {
++                rt64_switch_note_drawn(workload.fbPairs[fbPairCount - 1].colorImage.address);
++            }
 +            // Every query the pool holds must be written for its results to be read: the pairs a workload didn't have.
 +            for (uint32_t q = 2 + 4 * std::min(fbPairCount, SwitchPhasePairs); q < SwitchPhaseQueries; q++) {
 +                RT64_PHASE_TS(q);
