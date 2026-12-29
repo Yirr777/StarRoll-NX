@@ -145,10 +145,15 @@ namespace {
 }
 
 
-// Clocks. The boost mode (ApmCpuBoostMode_FastLoad) gives the CPU 1785 MHz but drops the GPU to 76.8 MHz, which held
+// Clocks, by power profile, as sys-clk keeps them: on the battery in handheld the GPU goes no higher than 460.8 MHz
+// (the console's own top handheld profile, the cap sys-clk keeps for the battery's sake); on a charger that gives the
+// console enough power (PsmChargerType_EnoughPower: the official one and USB-PD chargers), 768 MHz, the docked clock,
+// which RT64 needs for 720p at 60 fps. The charger is checked by the same keeper, and nx_input.cpp reads it
+// (nx_charging) to switch the Framerate's Auto between 30 and 60.
+//
+// The boost mode (ApmCpuBoostMode_FastLoad) gives the CPU 1785 MHz but drops the GPU to 76.8 MHz, which held
 // RT64 at 15 fps at Original 2x. So the CPU alone is set to 1785 MHz through clkrst, and in handheld the GPU to
-// 768 MHz, the docked clock, which RT64 needs for 720p at 60 fps (460.8 MHz held the boards at 35-45; docked it
-// keeps the system's 768 MHz), checked every 2 s by a thread of its own, since the system sets
+// 460.8 MHz on the battery or 768 MHz on a charger (docked it keeps the system's 768 MHz), checked every 2 s by a thread of its own, since the system sets
 // its own clocks again on a dock, an undock or a wake.
 static ClkrstSession s_cpu_clock, s_gpu_clock;
 static bool s_clocks_open = false;
@@ -158,6 +163,34 @@ static volatile bool s_clock_run = false;
 // The Graphics tab's Faster GPU in Handheld (nx_options.cpp); whether the keeper raised the GPU, to give it back.
 static volatile bool s_faster_gpu = true;
 static bool s_gpu_raised = false;
+static volatile bool s_charging = false;
+static bool s_psm_open = false;
+
+extern "C" bool nx_charging() { return s_charging; }
+
+static void check_charger() {
+    if (!s_psm_open)
+        return;
+    PsmChargerType type = PsmChargerType_Unconnected;
+    if (R_FAILED(psmGetChargerType(&type)))
+        return;
+    const bool charging = type == PsmChargerType_EnoughPower;
+    static int reported_type = -1;
+    if (int(type) != reported_type) {
+        reported_type = int(type);
+        printf("[nx] charger %d (%s)\n", int(type), charging ? "charging: GPU may run at 768 MHz" : "battery profile");
+    }
+    s_charging = charging;
+}
+
+// The GPU at exactly hz, up or down (set_clock only raises).
+static void set_gpu_exact(u32 want) {
+    u32 hz = 0;
+    if (R_FAILED(clkrstGetClockRate(&s_gpu_clock, &hz)) || hz == want)
+        return;
+    Result rc = clkrstSetClockRate(&s_gpu_clock, want);
+    printf("[nx] GPU clock %u -> %u MHz%s\n", hz / 1000000u, want / 1000000u, R_SUCCEEDED(rc) ? "" : " (failed)");
+}
 
 extern "C" void nx_set_faster_gpu(bool on) {
     if (s_faster_gpu != on)
@@ -182,13 +215,14 @@ static void set_clock(ClkrstSession *session, u32 want, const char *name) {
 static void clock_keeper(void *) {
     while (s_clock_run) {
         set_clock(&s_cpu_clock, 1785000000u, "CPU");
+        check_charger();
         if (appletGetOperationMode() == AppletOperationMode_Handheld) {
             if (s_faster_gpu) {
-                set_clock(&s_gpu_clock, 768000000u, "GPU");
+                set_gpu_exact(s_charging ? 768000000u : 460800000u);
                 s_gpu_raised = true;
             } else if (s_gpu_raised) {
                 s_gpu_raised = false;
-                if (s_gpu_hz_before != 0 && s_gpu_hz_before < 768000000u) {
+                if (s_gpu_hz_before != 0 && s_gpu_hz_before < 460800000u) {
                     clkrstSetClockRate(&s_gpu_clock, s_gpu_hz_before);
                     printf("[nx] GPU clock back to %u MHz\n", s_gpu_hz_before / 1000000u);
                 }
@@ -216,6 +250,9 @@ static void start_clock_keeper() {
         return;
     }
     s_clocks_open = true;
+    s_psm_open = R_SUCCEEDED(psmInitialize());
+    if (!s_psm_open)
+        printf("[nx] psm unavailable: the battery profile always\n");
     clkrstGetClockRate(&s_cpu_clock, &s_cpu_hz_before);
     clkrstGetClockRate(&s_gpu_clock, &s_gpu_hz_before);
     s_clock_run = true;
@@ -240,6 +277,10 @@ static void stop_clock_keeper() {
     clkrstCloseSession(&s_gpu_clock);
     clkrstCloseSession(&s_cpu_clock);
     clkrstExit();
+    if (s_psm_open) {
+        psmExit();
+        s_psm_open = false;
+    }
     s_clocks_open = false;
 }
 

@@ -1,7 +1,7 @@
 // The Switch's own options on the Graphics tab, as Party Board NX (MP4) has them:
-// - Faster GPU in Handheld (on by default): the GPU at 768 MHz in handheld mode, the docked clock, which holds 720p at
-//   60 fps where handheld's 460.8 MHz held 35-45 (nx_platform.cpp's clock keeper); off, the system's own clock, which
-//   the keeper gives back.
+// - Faster GPU in Handheld (on by default): in handheld mode the GPU at 460.8 MHz on the battery and at 768 MHz (the
+//   docked clock, which holds 720p at 60 fps) on a charger, as sys-clk caps them (nx_platform.cpp's clock keeper);
+//   off, the system's own clock, which the keeper gives back.
 // - Video Capture (on by default): holding Capture records the last 30 seconds. The recording keeps about 96 MB for
 //   itself from the start, which only staying off from the start frees: it is set up once the saved settings are
 //   read (nx_options_apply_startup, at the game's first input poll), not at the program's start. Turned off later it
@@ -73,8 +73,8 @@ void nx_options_add(recomp::config::Config& general, recomp::config::Config& gra
     graphics.add_bool_option(
         faster_gpu_option,
         "Faster GPU in Handheld",
-        "Runs the GPU at 768 MHz in handheld mode, the speed it has docked, so 720p holds 60 fps. The battery lasts "
-        "less and the console runs warmer: with a low battery, play on the charger. Docked, the GPU always runs at full speed.",
+        "In handheld mode, runs the GPU at 460.8 MHz on the battery and at 768 MHz, the speed it has docked, while "
+        "a charger is connected, so 720p can hold 60 fps. Docked, the GPU always runs at full speed.",
         true);
     graphics.add_option_change_callback(faster_gpu_option,
         [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant,

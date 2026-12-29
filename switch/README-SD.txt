@@ -53,10 +53,12 @@ Graphics
 - HD textures: put RT64 texture packs (a folder with rt64.json, or a .rtz/.zip) in
   sd:/switch/starroll/textures/. - > Graphics > HD Textures: Docked Only (default),
   Always or Off.
-- The CPU runs at 1785 MHz while the game runs and, in handheld mode, the GPU at 768 MHz
-  (the speed it has docked), so 720p holds 60 fps; both go back to normal when the game
-  closes. The battery lasts less: with a low battery, play on the charger, or turn off
-  - > Graphics > Faster GPU in Handheld.
+- The CPU runs at 1785 MHz while the game runs. In handheld mode the GPU runs at 460.8 MHz
+  on the battery and at 768 MHz (the speed it has docked) on a charger; both go back to
+  normal when the game closes. Turn it off in - > Graphics > Faster GPU in Handheld.
+- Resolution: 1080p docked, 720p handheld. Framerate Auto (default): the steadiest rate for
+  the dock, the charger or the battery; for now the game's own 30 fps in all three, rock
+  steady. Display gives 60 fps (smoother, but it still drops on the boards).
 
 Files
 - Saves (EEPROM): sd:/switch/starroll/saves/. Each launch keeps a copy of every

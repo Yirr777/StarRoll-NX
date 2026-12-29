@@ -32,6 +32,7 @@
 #include "recompui/config.h"
 
 extern "C" Result nx_size_window_for_mode(bool docked); // nx_platform.cpp
+extern "C" bool nx_charging(); // nx_platform.cpp
 void nx_options_apply_startup(); // nx_options.cpp
 void nx_update_poll(); // nx_update.cpp
 void nx_language_poll(); // nx_language.cpp
@@ -338,6 +339,17 @@ namespace {
     u64 last_controller_check = 0;
     int reported_docked = -1;
 
+    int reported_charging = -1;
+
+    // The charger, as nx_platform.cpp's clock keeper last read it, for the Framerate's Auto (60 on a charger).
+    void check_charging() {
+        const int charging = nx_charging() ? 1 : 0;
+        if (charging == reported_charging)
+            return;
+        reported_charging = charging;
+        recompui::config::graphics::power_changed(charging != 0);
+    }
+
     void check_operation_mode() {
         const int docked = appletGetOperationMode() == AppletOperationMode_Console ? 1 : 0;
         if (docked == reported_docked)
@@ -412,6 +424,7 @@ void nx_input_poll() {
     if (armTicksToNs(now - last_controller_check) >= 100000000ull) { // ten times a second is plenty
         last_controller_check = now;
         check_operation_mode();
+        check_charging();
         log_npad_changes();
         check_controllers();
     }
