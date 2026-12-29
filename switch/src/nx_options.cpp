@@ -2,6 +2,7 @@
 // - Faster GPU in Handheld (on by default): in handheld mode the GPU at 460.8 MHz on the battery and at 768 MHz (the
 //   docked clock, which holds 720p at 60 fps) on a charger, as sys-clk caps them (nx_platform.cpp's clock keeper);
 //   off, the system's own clock, which the keeper gives back.
+// - Character Models starts at Original (default_original_models, below).
 // - Video Capture (on by default): holding Capture records the last 30 seconds. The recording keeps about 96 MB for
 //   itself from the start, which only staying off from the start frees: it is set up once the saved settings are
 //   read (nx_options_apply_startup, at the game's first input poll), not at the program's start. Turned off later it
@@ -57,7 +58,25 @@ bool nx_skip_intro() {
     return skip_intro.load();
 }
 
+// Character Models (the engine's General option, character_detail) starts at Original on the console, not High Detail:
+// docked at 1080p the high detail models in the minigames that pick less detailed ones held their instructions at
+// 24-27 fps (18.6 at worst), and Original at 28.6-30. Changed in place, as the engine's texture_filter.cpp does
+// Texture Filtering: the option's default, which a settings file without it reads as, and the value it holds now.
+static void default_original_models(recomp::config::Config& general) {
+    const std::string id = "character_detail";
+    auto& schema = const_cast<recomp::config::ConfigSchema&>(general.get_config_schema());
+    auto found = schema.options_by_id.find(id);
+    if (found == schema.options_by_id.end())
+        return;
+    auto* option = std::get_if<recomp::config::ConfigOptionEnum>(&schema.options[found->second].variant);
+    if (option == nullptr)
+        return;
+    option->default_value = 0; // Original
+    const_cast<recomp::config::ConfigStorage&>(general.get_config_storage()).value_map[id] = uint32_t{0};
+}
+
 void nx_options_add(recomp::config::Config& general, recomp::config::Config& graphics) {
+    default_original_models(general);
     general.add_bool_option(
         skip_intro_option,
         "Skip Intro",
