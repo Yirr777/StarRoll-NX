@@ -10,14 +10,11 @@ Requirements
 
 Install
 1. Extract the zip to the root of your SD card (this creates sd:/switch/starroll/).
-2. Build starroll.nro from your own ROM (github.com/Yirr777/StarRoll-NX, "Building for Switch")
-   and copy it to sd:/switch/starroll/. It holds code recompiled from the ROM, so it is never
-   distributed: the zip has everything else.
-3. Copy your ROM to sd:/switch/starroll/ (beside starroll.nro).
-4. Open the Homebrew Menu in TITLE MODE: hold R while opening any installed game, then pick
+2. Copy your ROM to sd:/switch/starroll/ (beside starroll.nro).
+3. Open the Homebrew Menu in TITLE MODE: hold R while opening any installed game, then pick
    Star Roll. From the Album (applet mode) there is too little memory, and the
    port will close with a message. A HOME menu forwarder (NSP) avoids holding R.
-5. The first time, the launcher opens: choose Load ROM, then Start Game. The ROM is checked and a
+4. The first time, the launcher opens: choose Load ROM, then Start Game. The ROM is checked and a
    copy is kept, so later launches go straight into the game. To see the launcher again, put
    SHOW_LAUNCHER=1 in sd:/switch/starroll/env.txt.
 

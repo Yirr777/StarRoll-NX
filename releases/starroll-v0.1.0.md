@@ -1,6 +1,6 @@
 First release of Star Roll, a native recompilation of Mario Party (N64) as Nintendo Switch homebrew, built on n64hub's [Mario Party: Recompiled](https://github.com/n64hub/mario-party-recomp).
 
-**You need your own copy of the game, and you build the game file yourself.** `starroll.nro` holds code recompiled from the ROM, so it is never distributed: this release has everything else. See [Building for Switch](https://github.com/Yirr777/StarRoll-NX#building-for-switch).
+**You need your own copy of the game.** This release contains no ROM and no game data: the game is read from your ROM.
 
 ## Features
 
@@ -16,10 +16,9 @@ First release of Star Roll, a native recompilation of Mario Party (N64) as Ninte
 
 ## Install
 
-1. Extract `StarRoll-switch.zip` to the root of your SD card.
-2. Build `starroll.nro` from your own *Mario Party* (USA) ROM and copy it to `sd:/switch/starroll/`.
-3. Copy the ROM there too (SHA-1 of the .z64: `1159bd56730094bfc71be30113e1cfc8bacf34f3`). For German and French, add *Mario Party (Europe) (En,Fr,De)* beside it.
-4. Hold **R** while opening any installed game to open the Homebrew Menu in title mode, then start Star Roll. It will not run from the Album.
+1. Extract `StarRoll-switch.zip` to the root of your SD card (this creates `sd:/switch/starroll/`).
+2. Copy your *Mario Party* (USA) ROM there, beside `starroll.nro` (.z64, .n64 or .v64, any name; SHA-1 of the .z64: `1159bd56730094bfc71be30113e1cfc8bacf34f3`). For German and French, add *Mario Party (Europe) (En,Fr,De)* beside it.
+3. Hold **R** while opening any installed game to open the Homebrew Menu in title mode, then start Star Roll. It will not run from the Album.
 
 **HOME menu icon (optional):** install `StarRoll-forwarder.nsp` with DBI or Goldleaf (needs up-to-date sigpatches). It starts the game with full memory, without holding R, and allows video capture.
 

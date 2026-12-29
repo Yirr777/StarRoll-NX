@@ -13,7 +13,8 @@ three-in-one build as the end goal. Same family as
 
 **Nothing of Nintendo's here.** The repo holds no ROM, no game asset, no Nintendo logo or character art, and no
 code recompiled from a ROM; the icon and banner are original drawings (`switch/art/`). You supply your own
-*Mario Party* (USA) ROM and build the `.nro` yourself (see [Building for Switch](#building-for-switch)).
+*Mario Party* (USA) ROM. The [releases](https://github.com/Yirr777/StarRoll-NX/releases) have the `.nro`, as other
+N64 recompilations' Switch ports do: the program with the game's code recompiled into it, and no game data.
 
 ## Switch features
 
@@ -32,7 +33,7 @@ code recompiled from a ROM; the icon and banner are original drawings (`switch/a
   ([switch/src/nx_glyphs.cpp](switch/src/nx_glyphs.cpp)).
 - Character Models starts at Original on Switch (the models each scene picks, as on the console): docked, the
   minigames hold 30 fps with it, where High Detail let their instructions drop to 24-27.
-- Releases hold the SD card's files without the `.nro` (`switch/package.sh`) and the HOME menu forwarder.
+- Releases hold the SD card's files with the `.nro` (`switch/package.sh`) and the HOME menu forwarder.
 - A single Joy-Con held sideways, read by position (Nintendo Switch Online's mapping: SL = Z, SR = R, - or + held as a shift for the C buttons, Start and the menu).
 - Skip Intro (straight to the title screen), fast-forward on R3.
 - Shader cache on the SD card, so a scene compiles its shaders only once.
@@ -56,7 +57,7 @@ writes them again after a submodule is changed. The port's own code is in [switc
 [switch/README-SD.txt](switch/README-SD.txt) is the player's guide that goes on the SD card.
 
 Star Roll is an unofficial fan project, not affiliated with or endorsed by Nintendo; Mario Party is Nintendo's
-trademark. The `.nro` contains code recompiled from the ROM, so it is not distributed here: build it from your own copy.
+trademark. The repository holds no code recompiled from the ROM; the releases' `.nro` does, and no ROM or game data.
 
 ---
 
