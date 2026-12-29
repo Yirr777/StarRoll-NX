@@ -16,6 +16,15 @@
 //
 // The Switch glyphs follow Nintendo Switch Online's N64 mapping (nx_input.cpp): A and B are A and B, the C buttons the
 // right stick's four ways, Z is ZL, the Control Stick the left stick, Start +, R is R.
+//
+// The letters with accents, for German and French (nx_language.cpp). The same font file holds the message letters
+// past its button glyphs: 208 glyphs of 10x12 pixels, 4 bits a pixel, for the characters 0x30 to 0xFF, at the offset
+// in its third header word (0x81C); each character's width is in a table of the game's (0x800C5E34). The North
+// American font has no glyphs for the letters with accents (ä ö ü ß é è à ç ...), blank, and the table gives them 10
+// pixels: a German or French message showed a gap for each. The European ROM loads another font for German and French
+// (mainfs dir 0, file 123: the same header and button glyphs, letters with accents and some redrawn) and has a width
+// table with their widths. So with German or French chosen its letters are written into the font's copy in the ROM and
+// into the one in RAM, and its widths into the table; with English the North American ones go back.
 
 #include <switch.h>
 
@@ -122,6 +131,15 @@ namespace {
     uint8_t palette_bytes[PaletteColors * 2];
     bool have_font = false;      // the font was read from the ROM (original and palette_bytes hold it)
     size_t rom_glyphs = 0;       // where the added copy's glyph slot 1 is in the ROM, 0 if not added
+    size_t rom_font = 0;         // where the added copy starts in the ROM, 0 if not added
+
+    // The letters with accents: the font's letters and the width table, North American and European.
+    constexpr uint32_t LettersAt = 0x81C;
+    constexpr uint32_t WidthTable = 0x800C5E34, WidthTableRom = 0xC6A34, Widths = 0x100;
+    std::vector<uint8_t> us_letters, eu_letters;
+    uint8_t us_widths[Widths], eu_widths[Widths];
+    bool want_european = false;  // German or French chosen
+    int applied_european = -1;   // the letters written now: 0 North American, 1 European, -1 none yet
     std::string applied = "?";   // the glyphs written now: "" the game's own, "?" none yet
     u64 last_look = 0;
 
@@ -236,6 +254,9 @@ void nx_game_on_init(uint8_t *rdram, recomp_context *ctx) {
     // A restart (recomp::restart_game) loads the stored ROM again: everything is added again.
     have_font = false;
     rom_glyphs = 0;
+    rom_font = 0;
+    us_letters.clear();
+    applied_european = -1;
     font_at = 0;
     applied = "?";
     const std::span<const uint8_t> rom = recomp::get_rom();
@@ -272,6 +293,12 @@ void nx_game_on_init(uint8_t *rdram, recomp_context *ctx) {
     std::memcpy(out.data() + at + 8, font.data(), size);
     recomp::set_rom_contents(std::move(out));
     rom_glyphs = at + 8 + GlyphsAt + FirstSlot * GlyphBytes;
+    rom_font = at + 8;
+    us_letters.assign(font.begin() + LettersAt, font.end());
+    if (WidthTableRom + Widths <= rom.size())
+        std::memcpy(us_widths, rom.data() + WidthTableRom, Widths);
+    else
+        us_letters.clear();
     printf("[nx] button glyphs: font added to the ROM at 0x%zX\n", at);
 }
 
@@ -307,6 +334,23 @@ void nx_glyphs_poll() {
                 printf("[nx] button glyphs: font in RAM at 0x%08X\n", font_at);
         }
     }
+    const bool letters = !us_letters.empty() && eu_letters.size() == us_letters.size()
+                         && (ram_new || (int)want_european != applied_european);
+    if (letters) {
+        const std::vector<uint8_t>& src = want_european ? eu_letters : us_letters;
+        const uint8_t *widths = want_european ? eu_widths : us_widths;
+        const std::span<const uint8_t> rom = recomp::get_rom();
+        if (rom_font != 0 && rom_font + LettersAt + src.size() <= rom.size())
+            std::memcpy(const_cast<uint8_t *>(rom.data()) + rom_font + LettersAt, src.data(), src.size());
+        if (font_at != 0)
+            for (size_t i = 0; i < src.size(); i++)
+                set_byte(ram, font_at + LettersAt + i, src[i]);
+        for (uint32_t i = 0; i < Widths; i++)
+            set_byte(ram, WidthTable + i, widths[i]);
+        if ((int)want_european != applied_european)
+            printf("[nx] letters: %s\n", want_european ? "European, with accents" : "North American");
+        applied_european = want_european;
+    }
     if (want == applied && !ram_new)
         return;
     uint8_t glyphs[Slots * GlyphBytes];
@@ -324,4 +368,30 @@ void nx_glyphs_poll() {
     if (want != applied)
         printf("[nx] button glyphs: %s\n", want.empty() ? "the game's own" : want.c_str());
     applied = want;
+}
+
+// From nx_language.cpp's on_init: the European ROM's font for German and French (its file as the file system stores
+// it: size, packing, data) and its width table. Kept only when the font's header and size are the North American one's.
+void nx_glyphs_european_font(std::span<const uint8_t> file, std::span<const uint8_t> widths) {
+    eu_letters.clear();
+    if (file.size() < 8 || widths.size() < Widths)
+        return;
+    const uint32_t size = be32(file, 0), comp = be32(file, 4);
+    std::vector<uint8_t> font;
+    if (comp == 0 && 8 + size <= file.size())
+        font.assign(file.begin() + 8, file.begin() + 8 + size);
+    else if (comp == 1)
+        font = unpack_lz(file, 8, size);
+    if (font.size() != size || size <= LettersAt || be32(font, 0) != HeaderWords[0] || be32(font, 4) != HeaderWords[1]
+        || be32(font, 8) != HeaderWords[2]) {
+        printf("[nx] letters: the European font is not where Mario Party (Europe) has it\n");
+        return;
+    }
+    eu_letters.assign(font.begin() + LettersAt, font.end());
+    std::memcpy(eu_widths, widths.data(), Widths);
+}
+
+// From nx_language.cpp: German or French chosen (the European letters) or English.
+void nx_glyphs_european_letters(bool european) {
+    want_european = european;
 }

@@ -15,6 +15,9 @@
 // General > Language: Auto (the console's language: German, French, otherwise English), English (the North American
 // text), Deutsch, Français. Shown only with a European ROM in the program's folder. The pictures with words (title
 // logos and such) stay in English.
+//
+// German and French need the European font's letters with accents and its widths: read here from the European ROM
+// (its file system's dir 0, file 123, and its width table), written by nx_glyphs.cpp while German or French is chosen.
 
 #include <switch.h>
 
@@ -32,6 +35,9 @@
 #include "recomp.h"
 #include "librecomp/config.hpp"
 #include "librecomp/game.hpp"
+
+void nx_glyphs_european_font(std::span<const uint8_t> file, std::span<const uint8_t> widths); // nx_glyphs.cpp
+void nx_glyphs_european_letters(bool european);                                              // nx_glyphs.cpp
 
 #ifndef MP_DIR
 #define MP_DIR "sdmc:/switch/" NX_APP_ID
@@ -54,6 +60,9 @@ namespace {
     constexpr uint32_t EuGerman = 0x1007310, EuFrench = 0x101F110, EuBanksEnd = 0x10357D0;
     // Where the added banks go in the ROM the game reads: past the North American ROM's 32 MiB.
     constexpr uint32_t AddedAt = 0x02000000;
+    // The European ROM's file system, its font for German and French (dir 0, file 123) and its width table for the
+    // message letters (0x800CD564 in its RAM).
+    constexpr uint32_t EuMainFs = 0x3373C0, EuFontDir = 0, EuFontFile = 123, EuWidths = 0xCE164, WidthsSize = 0x100;
     const gpr BankBase = (gpr)(int32_t)0x800D8910;
     const gpr BankCount = (gpr)(int32_t)0x800D8914;
     const gpr BankTable = (gpr)(int32_t)0x800D8918;
@@ -234,6 +243,25 @@ void nx_language_on_init(uint8_t *rdram, recomp_context *) {
     german_at = AddedAt;
     french_at = AddedAt + german_size;
     printf("[nx] German and French messages added at 0x%X and 0x%X\n", german_at, french_at);
+
+    // The font and widths for German and French. The file's packed size is not stored: up to the next file's start.
+    const std::vector<uint8_t> root = read_rom_range(eu_rom, EuMainFs, 8);
+    if (root.size() == 8) {
+        const uint32_t dir = EuMainFs + be32(root, 4 + 4 * EuFontDir);
+        const std::vector<uint8_t> entries = read_rom_range(eu_rom, dir, 4 + 4 * (EuFontFile + 2));
+        if (entries.size() == 4 + 4 * (EuFontFile + 2) && be32(entries, 0) > EuFontFile + 1) {
+            const uint32_t from = dir + be32(entries, 4 + 4 * EuFontFile);
+            const uint32_t to = dir + be32(entries, 4 + 4 * (EuFontFile + 1));
+            if (to > from && to - from < 0x10000) {
+                // Files are not word-aligned: read from the word before and skip to the file.
+                const uint32_t start = from & ~3u, skip = from - start;
+                const std::vector<uint8_t> words = read_rom_range(eu_rom, start, (to - start + 3) & ~3u);
+                const std::vector<uint8_t> widths = read_rom_range(eu_rom, EuWidths, WidthsSize);
+                if (words.size() > skip)
+                    nx_glyphs_european_font(std::span<const uint8_t>(words).subspan(skip), widths);
+            }
+        }
+    }
 }
 
 // From the input poll, on the game's thread: points the message module at the chosen bank once it has read one.
@@ -251,6 +279,7 @@ void nx_language_poll() {
         || (uint32_t)MEM_W(0, BankCount) != MessageCount)
         return; // not read yet, or not the module's
     const uint32_t want = wanted_bank();
+    nx_glyphs_european_letters(want != UsBank);
     if (base == want)
         return;
     const std::span<const uint8_t> rom = recomp::get_rom();
