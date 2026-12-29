@@ -1837,10 +1837,10 @@ index d11aa74..54928e7 100644
 +
 +#endif // _RECOMP_UI_CONFIG_H_
 diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
-index 603418e..4ca7819 100644
+index 603418e..b7b2506 100644
 --- a/recompui/src/base/ui_state.cpp
 +++ b/recompui/src/base/ui_state.cpp
-@@ -1,1149 +1,1175 @@
+@@ -1,1149 +1,1176 @@
 -#ifdef _WIN32
 -#define WIN32_LEAN_AND_MEAN
 -#include <SDL_video.h>
@@ -3845,7 +3845,8 @@ index 603418e..4ca7819 100644
 +                if (check_menu_button_pressed(profile_index, recompinput::GameInput::TOGGLE_MENU, cur_event.cbutton.button)) {
 +                    open_config = true;
 +#ifdef __SWITCH__
-+                    // A lone left Joy-Con's - is its Start: held, the port opens the menu itself (nx_input.cpp).
++                    // A lone Joy-Con's - or + (SDL's Back on a right one) is its shift: the port opens the menu itself
++                    // with the shift and ZL or ZR, as NSO does (nx_input.cpp).
 +                    if (nx_input_lone_joycon_start_held()) {
 +                        open_config = false;
 +                    }

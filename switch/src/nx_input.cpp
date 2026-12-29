@@ -85,7 +85,7 @@ namespace {
 
     // A single Joy-Con held sideways, as Nintendo Switch Online's Nintendo 64 reads it (MarioWiki's table of its
     // default mapping): by position, the right button is A, the bottom one B, the top one C-Down, the left one C-Left;
-    // SL is Z and SR is R; the N64's L has no button. - or + (whichever the Joy-Con has) alone is Start; held, it is a shift: with the
+    // SL is Z and SR is R; the N64's L has no button. - or + (whichever the Joy-Con has) is held as a shift: with the
     // face buttons the four C buttons by position (top C-Up, right C-Right, bottom C-Down, left C-Left), with the
     // stick's click Z, with L or R (the Joy-Con's top edge) Start, and with ZL or ZR the port's menu (NSO's suspend
     // menu). The stick's click alone holds Fast-Forward (nx_input_fast_forward_held), which NSO leaves free. HID keeps a
@@ -94,10 +94,6 @@ namespace {
     // other controller.
     // Whether each lone Joy-Con's menu combination (shift with ZL or ZR) was down at the last poll.
     bool lone_menu_down[4];
-    // - or + alone, pressed and let go without another button, is Start, as NSO has it: held with another button it is
-    // the shift. Start is held for a tenth of a second from the release, long enough for the game's poll to see it.
-    bool lone_shift_down[4], lone_shift_combo[4];
-    u64 lone_start_until[4];
 
     // A single Joy-Con's state, and whether it is the left one; false if the controller is not one Joy-Con alone.
     bool single_joycon_state(HidNpadIdType id, HidNpadCommonState& state, bool& left) {
@@ -144,23 +140,6 @@ namespace {
         const u64 stick = left ? HidNpadButton_StickL : HidNpadButton_StickR;
         const u64 b = state.buttons;
         uint16_t out = 0;
-        const int slot = int(id) >= 0 && int(id) < 4 ? int(id) : 0;
-        const u64 others = right | bottom | top | leftb | sl | sr | edge | stick
-                           | (left ? HidNpadButton_ZL : HidNpadButton_ZR);
-        const u64 now = armGetSystemTick();
-        if (b & shift) {
-            if (!lone_shift_down[slot])
-                lone_shift_combo[slot] = false;
-            if (b & others)
-                lone_shift_combo[slot] = true;
-            lone_shift_down[slot] = true;
-        } else if (lone_shift_down[slot]) {
-            lone_shift_down[slot] = false;
-            if (!lone_shift_combo[slot])
-                lone_start_until[slot] = now + armNsToTicks(100000000ull);
-        }
-        if (now < lone_start_until[slot])
-            out |= N64_START;
         if (b & sl)
             out |= N64_Z;
         if (b & sr)
@@ -433,8 +412,9 @@ static void poll_lone_joycon_menu() {
     }
 }
 
-// RecompFrontend's menu (ui_state.cpp) asks it before - or + opens the menu: not while a lone Joy-Con holds its - or
-// +, which is Start and the shift there (poll_lone_joycon_menu opens the menu with the shift and ZL or ZR).
+// RecompFrontend's menu (ui_state.cpp) asks it before its Back opens the menu: not while a lone Joy-Con holds its - or
+// + (SDL gives a lone right Joy-Con's + as Back), the shift there (poll_lone_joycon_menu opens the menu with the shift
+// and ZL or ZR, as NSO opens its suspend menu).
 bool nx_input_lone_joycon_start_held() {
     // Read now, not from the last poll: the menu's event can come before the game's next poll.
     for (int i = 0; i < Players; i++) {
