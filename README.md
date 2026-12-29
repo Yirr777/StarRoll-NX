@@ -18,7 +18,8 @@ code recompiled from a ROM; the icon and banner are original drawings (`switch/a
 ## Switch features
 
 - Boots straight into the game after the first run (launcher on demand with `SHOW_LAUNCHER=1` in `env.txt`).
-- Native resolution in each mode (720p handheld, 1080p docked), 16:9 widescreen, optional 60 fps interpolation.
+- Native resolution in each mode (720p handheld, 1080p docked) and 16:9 widescreen.
+- Framerate Auto (default) picks the steadiest rate for the dock, the charger or the battery. For now that is the game's own 30 fps everywhere, rock steady. 60 fps interpolation is optional (Framerate: Display).
 - Nintendo Switch Online's N64 button layout; Pro Controller, Joy-Con (pairs or single), the original GameCube
   controller through Nintendo's adapter, and the NSO N64 controller (untested).
 - Up to four players, also in handheld mode; the system's controller screen opens by itself when controllers change,
@@ -31,7 +32,7 @@ code recompiled from a ROM; the icon and banner are original drawings (`switch/a
 - Skip Intro (straight to the title screen), fast-forward on R3.
 - Shader cache on the SD card, so a scene compiles its shaders only once.
 - RT64 HD texture packs from `textures/` (docked only, always, or off).
-- Faster GPU clock in handheld, video capture, and a check for new releases on GitHub.
+- Power profiles like sys-clk's: in handheld the GPU runs at 460.8 MHz on the battery and 768 MHz on a charger. Also video capture and a check for new releases on GitHub.
 - Menus trimmed to what applies on a Switch.
 
 ## Building for Switch
