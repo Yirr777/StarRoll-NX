@@ -20,6 +20,7 @@
 // handheld mode.
 
 #include <switch.h>
+#include <SDL.h>
 
 #include <cstdio>
 #include <cstring>
@@ -84,7 +85,7 @@ namespace {
 
     // A single Joy-Con held sideways, as Nintendo Switch Online's Nintendo 64 reads it (MarioWiki's table of its
     // default mapping): by position, the right button is A, the bottom one B, the top one C-Down, the left one C-Left;
-    // SL is Z and SR is R; the N64's L has no button. - or + (whichever the Joy-Con has) is held as a shift: with the
+    // SL is Z and SR is R; the N64's L has no button. - or + (whichever the Joy-Con has) alone is Start; held, it is a shift: with the
     // face buttons the four C buttons by position (top C-Up, right C-Right, bottom C-Down, left C-Left), with the
     // stick's click Z, with L or R (the Joy-Con's top edge) Start, and with ZL or ZR the port's menu (NSO's suspend
     // menu). The stick's click alone holds Fast-Forward (nx_input_fast_forward_held), which NSO leaves free. HID keeps a
@@ -93,6 +94,10 @@ namespace {
     // other controller.
     // Whether each lone Joy-Con's menu combination (shift with ZL or ZR) was down at the last poll.
     bool lone_menu_down[4];
+    // - or + alone, pressed and let go without another button, is Start, as NSO has it: held with another button it is
+    // the shift. Start is held for a tenth of a second from the release, long enough for the game's poll to see it.
+    bool lone_shift_down[4], lone_shift_combo[4];
+    u64 lone_start_until[4];
 
     // A single Joy-Con's state, and whether it is the left one; false if the controller is not one Joy-Con alone.
     bool single_joycon_state(HidNpadIdType id, HidNpadCommonState& state, bool& left) {
@@ -139,6 +144,23 @@ namespace {
         const u64 stick = left ? HidNpadButton_StickL : HidNpadButton_StickR;
         const u64 b = state.buttons;
         uint16_t out = 0;
+        const int slot = int(id) >= 0 && int(id) < 4 ? int(id) : 0;
+        const u64 others = right | bottom | top | leftb | sl | sr | edge | stick
+                           | (left ? HidNpadButton_ZL : HidNpadButton_ZR);
+        const u64 now = armGetSystemTick();
+        if (b & shift) {
+            if (!lone_shift_down[slot])
+                lone_shift_combo[slot] = false;
+            if (b & others)
+                lone_shift_combo[slot] = true;
+            lone_shift_down[slot] = true;
+        } else if (lone_shift_down[slot]) {
+            lone_shift_down[slot] = false;
+            if (!lone_shift_combo[slot])
+                lone_start_until[slot] = now + armNsToTicks(100000000ull);
+        }
+        if (now < lone_start_until[slot])
+            out |= N64_START;
         if (b & sl)
             out |= N64_Z;
         if (b & sr)
@@ -350,6 +372,22 @@ namespace {
         recompui::config::graphics::power_changed(charging != 0);
     }
 
+    // The system's messages: the operation mode (dock and undock), focus and the request to exit. libnx keeps the
+    // mode appletGetOperationMode returns from these, so without them it stays what it was at the start: SDL handles
+    // them only with its video, which the port doesn't use (RT64 draws on the NWindow). An exit request is SDL_QUIT,
+    // which recompinput closes the game on, as Party Board NX (MP4) does.
+    bool quit_sent = false;
+
+    void process_applet_messages() {
+        if (!appletMainLoop() && !quit_sent) {
+            SDL_Event quit;
+            SDL_zero(quit);
+            quit.type = SDL_QUIT;
+            quit_sent = SDL_PushEvent(&quit) == 1;
+            printf("[nx] exit requested\n");
+        }
+    }
+
     void check_operation_mode() {
         const int docked = appletGetOperationMode() == AppletOperationMode_Console ? 1 : 0;
         if (docked == reported_docked)
@@ -395,15 +433,15 @@ static void poll_lone_joycon_menu() {
     }
 }
 
-// RecompFrontend's menu (ui_state.cpp) asks it before - opens the menu: not while a lone left Joy-Con holds -, its
-// shift (poll_lone_joycon_menu opens the menu with - and ZL).
+// RecompFrontend's menu (ui_state.cpp) asks it before - or + opens the menu: not while a lone Joy-Con holds its - or
+// +, which is Start and the shift there (poll_lone_joycon_menu opens the menu with the shift and ZL or ZR).
 bool nx_input_lone_joycon_start_held() {
     // Read now, not from the last poll: the menu's event can come before the game's next poll.
     for (int i = 0; i < Players; i++) {
         HidNpadCommonState state;
         bool left;
-        if (single_joycon_state((HidNpadIdType)(HidNpadIdType_No1 + i), state, left) && left
-            && (state.buttons & HidNpadButton_Minus) != 0)
+        if (single_joycon_state((HidNpadIdType)(HidNpadIdType_No1 + i), state, left)
+            && (state.buttons & (left ? HidNpadButton_Minus : HidNpadButton_Plus)) != 0)
             return true;
     }
     return false;
@@ -423,6 +461,7 @@ void nx_input_poll() {
     const u64 now = armGetSystemTick();
     if (armTicksToNs(now - last_controller_check) >= 100000000ull) { // ten times a second is plenty
         last_controller_check = now;
+        process_applet_messages();
         check_operation_mode();
         check_charging();
         log_npad_changes();
