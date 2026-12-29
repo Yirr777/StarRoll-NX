@@ -74,7 +74,7 @@ void nx_options_add(recomp::config::Config& general, recomp::config::Config& gra
         faster_gpu_option,
         "Faster GPU in Handheld",
         "In handheld mode, runs the GPU at 460.8 MHz on the battery and at 768 MHz, the speed it has docked, while "
-        "a charger is connected, so 720p can hold 60 fps. Docked, the GPU always runs at full speed.",
+        "a charger is connected, so the frame rate holds steadier. Docked, the GPU always runs at full speed.",
         true);
     graphics.add_option_change_callback(faster_gpu_option,
         [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant,

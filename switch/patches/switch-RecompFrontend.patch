@@ -4252,10 +4252,10 @@ index 296ce0e..60edfc3 100644
  
          return config;
 diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
-index 7ec39a1..e530194 100644
+index 7ec39a1..0fbfdc0 100644
 --- a/recompui/src/config/ui_config_tab_graphics.cpp
 +++ b/recompui/src/config/ui_config_tab_graphics.cpp
-@@ -1,401 +1,497 @@
+@@ -1,401 +1,501 @@
 -#include "librecomp/config.hpp"
 -#include "recompui/config.h"
 -#include "recompui/renderer.h"
@@ -5078,7 +5078,11 @@ index 7ec39a1..e530194 100644
 +                graphics::options::rr_manual_value,
 +                "",
 +                get_framerate_text(60),
++#if defined(__SWITCH__)
++                20.0, 60.0, 1.0, 0, false, 60.0 // the console's screen and its TV output refresh at 60 Hz
++#else
 +                20.0, 240.0, 1.0, 0, false, 60.0
++#endif
 +            );
 +            {
 +                config.add_option_hidden_dependency(
@@ -5153,6 +5157,65 @@ index 7ec39a1..e530194 100644
 +            return config;
 +        }
 +    }
++} // namespace recompui
+diff --git a/recompui/src/config/ui_config_tab_mods.cpp b/recompui/src/config/ui_config_tab_mods.cpp
+index 10d95fe..0139408 100644
+--- a/recompui/src/config/ui_config_tab_mods.cpp
++++ b/recompui/src/config/ui_config_tab_mods.cpp
+@@ -1,26 +1,28 @@
+-#include "recompui/config.h"
+-#include "recompinput/players.h"
+-#include "recompinput/profiles.h"
+-#include "composites/ui_mod_menu.h"
+-#include "elements/ui_element.h"
+-#include "librecomp/game.hpp"
+-
+-namespace recompui {
+-
+-void config::create_mods_tab(const std::string &name) {
+-    config::create_tab(
+-        name,
+-        config::mods::id,
+-        [](ContextId context, Element* parent) {
+-            context.create_element<ModMenu>(parent);
+-        }
+-    );
+-#ifdef __EMSCRIPTEN__
+-    // Mods are off on a page (the live recompiler emits machine code), so the tab is there for its id but not shown.
+-    config::set_tab_visible(config::mods::id, false);
+-#endif
+-
+-    recompui::update_mod_list(false);
+-}
+-
+-} // namespace recompui
++#include "recompui/config.h"
++#include "recompinput/players.h"
++#include "recompinput/profiles.h"
++#include "composites/ui_mod_menu.h"
++#include "elements/ui_element.h"
++#include "librecomp/game.hpp"
++
++namespace recompui {
++
++void config::create_mods_tab(const std::string &name) {
++    config::create_tab(
++        name,
++        config::mods::id,
++        [](ContextId context, Element* parent) {
++            context.create_element<ModMenu>(parent);
++        }
++    );
++#if defined(__EMSCRIPTEN__) || defined(__SWITCH__)
++    // Mods are off on a page (the live recompiler emits machine code), so the tab is there for its id but not shown.
++    // On the Switch too: Horizon can't load or patch in code (librecomp's mods.cpp), and texture packs go in textures/
++    // beside the program (Graphics > HD Textures).
++    config::set_tab_visible(config::mods::id, false);
++#endif
++
++    recompui::update_mod_list(false);
++}
++
 +} // namespace recompui
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
 index 25ce0c6..c389056 100644
