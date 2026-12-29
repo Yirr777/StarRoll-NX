@@ -1,0 +1,41 @@
+First release of Star Roll, a native recompilation of Mario Party (N64) as Nintendo Switch homebrew, built on n64hub's [Mario Party: Recompiled](https://github.com/n64hub/mario-party-recomp).
+
+**You need your own copy of the game, and you build the game file yourself.** `starroll.nro` holds code recompiled from the ROM, so it is never distributed: this release has everything else. See [Building for Switch](https://github.com/Yirr777/StarRoll-NX#building-for-switch).
+
+## Features
+
+- **Native resolution in each mode:** 720p handheld, 1080p docked, in 16:9 widescreen.
+- **A steady 30 fps** (the game's own rate) by default: Framerate Auto picks the steadiest rate for the dock, the charger or the battery. 60 fps interpolation is optional (Framerate: Display).
+- **Nintendo Switch Online's N64 layout:** Pro Controller, Joy-Con in pairs or held sideways, and the original GameCube controller through Nintendo's adapter. Button prompts follow the controller.
+- **Up to four players**, also in handheld mode. The system's controller screen opens when controllers change, or from Controls > Connect Controllers.
+- **German and French** from the European ROM placed beside the North American one, with their letters with accents. Language: Auto follows the console.
+- **Power profiles like sys-clk's:** in handheld the GPU runs at 460.8 MHz on the battery and 768 MHz on a charger. Turn this off in Graphics > Faster GPU in Handheld.
+- **HD texture packs** in RT64's format in `sd:/switch/starroll/textures/` (docked only by default).
+- **Fast-forward** for the computer players' turns: hold the right stick's button.
+- **Video capture** from the HOME menu forwarder, save backups, logs of the last runs, and a check for new releases on GitHub.
+
+## Install
+
+1. Extract `StarRoll-switch.zip` to the root of your SD card.
+2. Build `starroll.nro` from your own *Mario Party* (USA) ROM and copy it to `sd:/switch/starroll/`.
+3. Copy the ROM there too (SHA-1 of the .z64: `1159bd56730094bfc71be30113e1cfc8bacf34f3`). For German and French, add *Mario Party (Europe) (En,Fr,De)* beside it.
+4. Hold **R** while opening any installed game to open the Homebrew Menu in title mode, then start Star Roll. It will not run from the Album.
+
+**HOME menu icon (optional):** install `StarRoll-forwarder.nsp` with DBI or Goldleaf (needs up-to-date sigpatches). It starts the game with full memory, without holding R, and allows video capture.
+
+## Known problems
+
+- The first time a scene appears it can stutter for a moment while its shaders compile. They are kept on the SD card, so it happens once.
+- The minigames' first seconds and scene changes can hitch briefly.
+- No screenshot or recording notice shows on screen, though both are saved to the Album.
+- The settings menu takes a moment to draw a tab when switching with L and R.
+
+## Reporting bugs
+
+Include `sd:/switch/starroll/log.txt` and the newest file in `sd:/atmosphere/crash_reports/`.
+
+## Credits
+
+Built on [Mario Party: Recompiled](https://github.com/n64hub/mario-party-recomp) by n64hub, with [N64Recomp](https://github.com/N64Recomp/N64Recomp), [N64ModernRuntime](https://github.com/N64Recomp/N64ModernRuntime), [RT64](https://github.com/rt64/rt64) and Mesa's NVK driver for Switch. See the README for the full list and licenses.
+
+Mario Party is a trademark of Nintendo. This project is not affiliated with Nintendo or with n64hub.

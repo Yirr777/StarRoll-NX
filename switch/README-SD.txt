@@ -10,11 +10,14 @@ Requirements
 
 Install
 1. Extract the zip to the root of your SD card (this creates sd:/switch/starroll/).
-2. Copy your ROM to sd:/switch/starroll/ (beside starroll.nro).
-3. Open the Homebrew Menu in TITLE MODE: hold R while opening any installed game, then pick
+2. Build starroll.nro from your own ROM (github.com/Yirr777/StarRoll-NX, "Building for Switch")
+   and copy it to sd:/switch/starroll/. It holds code recompiled from the ROM, so it is never
+   distributed: the zip has everything else.
+3. Copy your ROM to sd:/switch/starroll/ (beside starroll.nro).
+4. Open the Homebrew Menu in TITLE MODE: hold R while opening any installed game, then pick
    Star Roll. From the Album (applet mode) there is too little memory, and the
    port will close with a message. A HOME menu forwarder (NSP) avoids holding R.
-4. The first time, the launcher opens: choose Load ROM, then Start Game. The ROM is checked and a
+5. The first time, the launcher opens: choose Load ROM, then Start Game. The ROM is checked and a
    copy is kept, so later launches go straight into the game. To see the launcher again, put
    SHOW_LAUNCHER=1 in sd:/switch/starroll/env.txt.
 
@@ -47,6 +50,9 @@ Graphics
   - > Graphics can interpolate to 60 fps (Framerate: Display), which costs more and may slow
   the game down.
 - 16:9 widescreen (Aspect Ratio: Expand) is on by default, as in the PC version.
+- Character Models (- > General) starts at Original on Switch: the models each scene picks, as
+  on the console, which keeps the minigames at a steady 30 fps docked. High Detail draws the
+  detailed ones everywhere, at some cost in the minigames.
 - The first time a scene appears it may pause briefly while its shaders compile. Compiled
   shaders are kept in sd:/switch/starroll/cache/, so later runs skip the pause.
 - Faster GPU in Handheld (on by default): see below. Turn it off to save battery.

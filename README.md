@@ -27,7 +27,12 @@ code recompiled from a ROM; the icon and banner are original drawings (`switch/a
 - German and French text from the European ROM placed beside the North American one (Language: Auto follows the
   console). The European ROM's message banks match the North American one's message for message, so they are added
   to the ROM the game reads and the game's message module is pointed at the chosen one
-  ([switch/src/nx_language.cpp](switch/src/nx_language.cpp)).
+  ([switch/src/nx_language.cpp](switch/src/nx_language.cpp)). German and French also take the European font's
+  letters with accents and their widths, which the North American font leaves blank
+  ([switch/src/nx_glyphs.cpp](switch/src/nx_glyphs.cpp)).
+- Character Models starts at Original on Switch (the models each scene picks, as on the console): docked, the
+  minigames hold 30 fps with it, where High Detail let their instructions drop to 24-27.
+- Releases hold the SD card's files without the `.nro` (`switch/package.sh`) and the HOME menu forwarder.
 - A single Joy-Con held sideways, read by position (Nintendo Switch Online's mapping: SL = Z, SR = R, - or + held as a shift for the C buttons, Start and the menu).
 - Skip Intro (straight to the title screen), fast-forward on R3.
 - Shader cache on the SD card, so a scene compiles its shaders only once.
