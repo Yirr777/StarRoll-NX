@@ -288,3 +288,14 @@ void nx_language_poll() {
     MEM_W(0, BankBase) = (int32_t)want;
     printf("[nx] messages: %s\n", want == german_at ? "German" : want == french_at ? "French" : "English");
 }
+
+// The menus' language (RecompFrontend's ui_i18n.cpp): the language the game's text is in, 0 English, 1 German,
+// 2 French. English until the European ROM's banks are added.
+extern "C" int nx_menu_language() {
+    const uint32_t bank = wanted_bank();
+    if (german_at != 0 && bank == german_at)
+        return 1;
+    if (french_at != 0 && bank == french_at)
+        return 2;
+    return 0;
+}
