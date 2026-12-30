@@ -528,6 +528,7 @@ void on_launcher_update(recompui::LauncherMenu*) {
             if (!entry.is_regular_file(ec) || (ext != ".z64" && ext != ".n64" && ext != ".v64")) continue;
             if (entry.path().filename().string().find(".n64.us.") != std::string::npos) continue;  // the stored copy
             if (recomp::select_rom(entry.path(), game_id) == recomp::RomValidationError::Good) {
+                recomp::check_all_stored_roms();  // select_rom only stores it; this marks it valid, as Load ROM does
                 fprintf(stderr, "first start: took ROM %s\n", entry.path().filename().string().c_str());
                 break;
             }
