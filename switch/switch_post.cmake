@@ -13,7 +13,7 @@ if (NOT NX_APP_NAME)
     set(NX_APP_NAME "Star Roll")
 endif()
 if (NOT NX_APP_VERSION)
-    set(NX_APP_VERSION "0.1.2") # Star Roll's own, the releases' tags (the upstream recomp's is in main.cpp)
+    set(NX_APP_VERSION "0.1.3") # Star Roll's own, the releases' tags (the upstream recomp's is in main.cpp)
 endif()
 # The GitHub repository whose releases the update check asks for (nx_update.cpp); empty turns the check off.
 if (NOT DEFINED NX_UPDATE_REPO)
@@ -33,6 +33,7 @@ target_sources(${NX_TARGET} PRIVATE
     ${NX_LAYER_DIR}/src/nx_update.cpp
     ${NX_LAYER_DIR}/src/nx_fps.cpp
     ${NX_LAYER_DIR}/src/nx_glyphs.cpp
+    ${NX_LAYER_DIR}/src/nx_images.cpp
 )
 set_source_files_properties(${NX_LAYER_DIR}/src/nx_platform.cpp ${NX_LAYER_DIR}/src/nx_textures.cpp ${NX_LAYER_DIR}/src/nx_language.cpp
     ${NX_LAYER_DIR}/src/nx_update.cpp PROPERTIES

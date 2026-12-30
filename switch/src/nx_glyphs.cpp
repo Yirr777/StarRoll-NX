@@ -42,6 +42,8 @@
 uint8_t *nx_game_rdram();          // nx_language.cpp
 std::string nx_prompts_wanted();   // nx_textures.cpp: "switch", "gamecube" or "" (the game's own)
 void nx_language_on_init(uint8_t *rdram, recomp_context *ctx); // nx_language.cpp
+void nx_images_add(std::vector<uint8_t>& rom);                   // nx_images.cpp
+void nx_images_poll(uint8_t *ram, const std::string& want);      // nx_images.cpp
 
 namespace {
     constexpr int GlyphW = 10, GlyphH = 12, GlyphBytes = GlyphW * GlyphH;
@@ -291,6 +293,7 @@ void nx_game_on_init(uint8_t *rdram, recomp_context *ctx) {
     out[entry] = rel >> 24; out[entry + 1] = rel >> 16; out[entry + 2] = rel >> 8; out[entry + 3] = rel;
     out[at] = size >> 24; out[at + 1] = size >> 16; out[at + 2] = size >> 8; out[at + 3] = size;
     std::memcpy(out.data() + at + 8, font.data(), size);
+    nx_images_add(out);
     recomp::set_rom_contents(std::move(out));
     rom_glyphs = at + 8 + GlyphsAt + FirstSlot * GlyphBytes;
     rom_font = at + 8;
@@ -321,6 +324,7 @@ void nx_glyphs_poll() {
     if (!have_font)
         return;
     const std::string want = nx_prompts_wanted();
+    nx_images_poll(ram, want);
     if (font_at != 0 && !header_at(ram, font_at))
         font_at = 0; // freed: the next one comes from the ROM, already with the wanted glyphs
     bool ram_new = false;

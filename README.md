@@ -206,6 +206,11 @@ docs/mods.md](https://github.com/n64hub/mario-party-engine/blob/main/docs/mods.m
 Thanks to [clintosfan](https://github.com/clintosfan) for testing it and reporting what they found, from minigames and
 boards cut off at 4:3 in a wide window to seams across textures and characters that jittered between the game's frames.
 
+The controller pictures in the button prompts (`switch/src/nx_controllers.h`) are based on "Switch Button Icons and
+Controls" and "GameCube Button Icons and Controls" by [Zacksly](https://zacksly.itch.io), licensed under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). They were modified: logos and printed text removed, the
+GameCube A button recoloured, scaled down.
+
 ## License
 
 GPL-3.0 (`LICENSE`), as the recompilations it follows. The decomp in `lib/marioparty` is its own project.
