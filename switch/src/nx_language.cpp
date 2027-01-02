@@ -18,9 +18,16 @@
 //
 // German and French need the European font's letters with accents and its widths: read here from the European ROM
 // (its file system's dir 0, file 123, and its width table), written by nx_glyphs.cpp while German or French is chosen.
+//
+// Spanish, from a fan translation: PacoChan's "Mario Party en español" (v1.0, 2011) is the European ROM with its German
+// bank in Spanish (its first message "Saludos.") and its font's letters with accents redrawn for Spanish. With that ROM
+// in the program's folder too (the plain European one still gives German and French), General > Language has Español:
+// its bank is added as the others are, and its font's letters and widths are written while it is chosen. Nothing of it
+// is in the program: it is read from the ROM the person put there.
 
 #include <switch.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
@@ -37,22 +44,24 @@
 #include "librecomp/game.hpp"
 
 void nx_glyphs_european_font(std::span<const uint8_t> file, std::span<const uint8_t> widths); // nx_glyphs.cpp
-void nx_glyphs_european_letters(bool european);                                              // nx_glyphs.cpp
+void nx_glyphs_european_letters(int letters); // nx_glyphs.cpp: 0 North American, 1 European, 2 Spanish (fan)
+void nx_glyphs_spanish_font(std::span<const uint8_t> file, std::span<const uint8_t> widths); // nx_glyphs.cpp
 
 #ifndef MP_DIR
 #define MP_DIR "sdmc:/switch/" NX_APP_ID
 #endif
 
 namespace {
-    enum class Language : uint32_t { Auto, English, German, French };
+    enum class Language : uint32_t { Auto, English, German, French, Spanish };
 
     const std::string language_option = "nx_language";
-    const std::vector<recomp::config::ConfigOptionEnumOption> language_options = {
+    std::vector<recomp::config::ConfigOptionEnumOption> language_options = {
         {(uint32_t)Language::Auto, "Auto", "Auto"},
         {(uint32_t)Language::English, "English", "English"},
         {(uint32_t)Language::German, "German", "Deutsch"},
         {(uint32_t)Language::French, "French", "Fran\xc3\xa7" "ais"},
     };
+    const recomp::config::ConfigOptionEnumOption spanish_option = {(uint32_t)Language::Spanish, "Spanish", "Espa\xc3\xb1ol"};
 
     constexpr uint32_t MessageCount = 1327;
     constexpr uint32_t UsBank = 0xFCB860;
@@ -67,9 +76,9 @@ namespace {
     const gpr BankCount = (gpr)(int32_t)0x800D8914;
     const gpr BankTable = (gpr)(int32_t)0x800D8918;
 
-    std::filesystem::path eu_rom;
+    std::filesystem::path eu_rom, es_rom; // the plain European ROM, the fan translation's
     std::atomic<uint32_t> chosen{(uint32_t)Language::Auto};
-    uint32_t german_at = 0, french_at = 0; // the added banks' ROM addresses, 0 if not added
+    uint32_t german_at = 0, french_at = 0, spanish_at = 0; // the added banks' ROM addresses, 0 if not added
     uint8_t *game_rdram = nullptr;
     u64 last_check = 0;
 
@@ -136,8 +145,20 @@ namespace {
         return out;
     }
 
-    // The first ROM in the program's folder whose header is Mario Party's European one (NLBP).
-    std::filesystem::path find_eu_rom() {
+    // Whether a European ROM is the fan translation's: its German bank's first message is "Saludos".
+    bool is_spanish(const std::filesystem::path& path) {
+        const std::vector<uint8_t> table = read_rom_range(path, 0x1007310, 8);
+        if (table.size() < 8 || be32(table, 4) >= 0x10000)
+            return false;
+        const uint32_t at = 0x1007310 + be32(table, 4); // the first message: its size (2 bytes) and its text
+        const std::vector<uint8_t> first = read_rom_range(path, at & ~3u, 16);
+        const size_t skip = at & 3u;
+        return first.size() >= skip + 9 && std::memcmp(first.data() + skip + 2, "Saludos", 7) == 0;
+    }
+
+    // The ROMs in the program's folder whose header is Mario Party's European one (NLBP): the plain one (eu_rom) and
+    // the fan translation's (es_rom).
+    void find_eu_roms() {
         std::error_code ec;
         for (const auto& entry : std::filesystem::directory_iterator(MP_DIR, ec)) {
             std::string ext = entry.path().extension().string();
@@ -149,10 +170,15 @@ namespace {
             if (h.size() < 0x40)
                 continue;
             to_z64(h);
-            if (std::memcmp(h.data() + 0x20, "MarioParty", 10) == 0 && std::memcmp(h.data() + 0x3B, "NLBP", 4) == 0)
-                return entry.path();
+            if (std::memcmp(h.data() + 0x20, "MarioParty", 10) != 0 || std::memcmp(h.data() + 0x3B, "NLBP", 4) != 0)
+                continue;
+            if (is_spanish(entry.path())) {
+                if (es_rom.empty())
+                    es_rom = entry.path();
+            } else if (eu_rom.empty()) {
+                eu_rom = entry.path();
+            }
         }
-        return {};
     }
 
     uint32_t as_enum(const recomp::config::ConfigValueVariant& value, uint32_t fallback) {
@@ -173,6 +199,8 @@ namespace {
                         cached = (int)Language::German;
                     else if (lang == SetLanguage_FR || lang == SetLanguage_FRCA)
                         cached = (int)Language::French;
+                    else if (lang == SetLanguage_ES || lang == SetLanguage_ES419)
+                        cached = (int)Language::Spanish;
                 }
                 setExit();
             }
@@ -189,21 +217,32 @@ namespace {
             return german_at;
         if (lang == Language::French && french_at != 0)
             return french_at;
+        if (lang == Language::Spanish && spanish_at != 0)
+            return spanish_at;
         return UsBank;
     }
 }
 
 void nx_language_add_option(recomp::config::Config& general) {
-    eu_rom = find_eu_rom();
-    if (eu_rom.empty())
+    find_eu_roms();
+    if (eu_rom.empty() && es_rom.empty())
         return;
-    printf("[nx] European ROM for its languages: %s\n", eu_rom.string().c_str());
+    if (!eu_rom.empty())
+        printf("[nx] European ROM for its languages: %s\n", eu_rom.string().c_str());
+    if (!es_rom.empty()) {
+        printf("[nx] Spanish from a fan translation (PacoChan's): %s\n", es_rom.string().c_str());
+        language_options.push_back(spanish_option);
+    }
     general.add_enum_option(
         language_option,
         "Language",
-        "The language of the game's text, from the European ROM beside the game. <recomp-color primary>Auto"
-        "</recomp-color> follows the console's language (German or French, otherwise English). Pictures with words "
-        "in them stay in English.",
+        es_rom.empty()
+            ? "The language of the game's text, from the European ROM beside the game. <recomp-color primary>Auto"
+              "</recomp-color> follows the console's language (German or French, otherwise English). Pictures with "
+              "words in them stay in English."
+            : "The language of the game's text, from the European ROM beside the game (Spanish from PacoChan's fan "
+              "translation). <recomp-color primary>Auto</recomp-color> follows the console's language (German, "
+              "French or Spanish, otherwise English). Pictures with words in them stay in English.",
         language_options,
         (uint32_t)Language::Auto);
     general.add_option_change_callback(language_option,
@@ -219,13 +258,52 @@ uint8_t *nx_game_rdram() {
     return game_rdram;
 }
 
+// The fan translation's Spanish bank, added past the ROM's end as the others, and its font and widths (on_init).
+static void add_spanish() {
+    if (es_rom.empty())
+        return;
+    const uint32_t size = EuFrench - EuGerman;
+    const std::vector<uint8_t> es = read_rom_range(es_rom, EuGerman, size);
+    const std::span<const uint8_t> own = recomp::get_rom();
+    if (es.size() != size || be32(es, 0) != MessageCount || own.size() < UsBank + 8
+        || be32(own, UsBank) != MessageCount) {
+        printf("[nx] Spanish not used: its bank is not where the fan translation has it\n");
+        return;
+    }
+    const size_t at = std::max<size_t>(AddedAt, (own.size() + 15) & ~(size_t)15);
+    std::vector<uint8_t> rom(at + size, 0);
+    std::memcpy(rom.data(), own.data(), own.size());
+    std::memcpy(rom.data() + at, es.data(), size);
+    recomp::set_rom_contents(std::move(rom));
+    spanish_at = (uint32_t)at;
+    printf("[nx] Spanish messages (PacoChan's fan translation) added at 0x%X\n", spanish_at);
+    const std::vector<uint8_t> root = read_rom_range(es_rom, EuMainFs, 8);
+    if (root.size() != 8)
+        return;
+    const uint32_t dir = EuMainFs + be32(root, 4 + 4 * EuFontDir);
+    const std::vector<uint8_t> entries = read_rom_range(es_rom, dir, 4 + 4 * (EuFontFile + 2));
+    if (entries.size() != 4 + 4 * (EuFontFile + 2) || be32(entries, 0) <= EuFontFile + 1)
+        return;
+    const uint32_t from = dir + be32(entries, 4 + 4 * EuFontFile);
+    const uint32_t to = dir + be32(entries, 4 + 4 * (EuFontFile + 1));
+    if (to <= from || to - from >= 0x10000)
+        return;
+    const uint32_t start = from & ~3u, skip = from - start;
+    const std::vector<uint8_t> words = read_rom_range(es_rom, start, (to - start + 3) & ~3u);
+    const std::vector<uint8_t> widths = read_rom_range(es_rom, EuWidths, WidthsSize);
+    if (words.size() > skip)
+        nx_glyphs_spanish_font(std::span<const uint8_t>(words).subspan(skip), widths);
+}
+
 // The game entry's on_init_callback (main.cpp): after the runtime loaded the North American ROM, before the game runs.
 void nx_language_on_init(uint8_t *rdram, recomp_context *) {
     game_rdram = rdram;
     // A restart (recomp::restart_game) loads the stored ROM again, without the added banks: add them again.
-    german_at = french_at = 0;
-    if (eu_rom.empty())
+    german_at = french_at = spanish_at = 0;
+    if (eu_rom.empty()) {
+        add_spanish();
         return;
+    }
     // Only the two banks: the rest of the European ROM is not needed.
     const std::vector<uint8_t> eu = read_rom_range(eu_rom, EuGerman, EuBanksEnd - EuGerman);
     const std::span<const uint8_t> own = recomp::get_rom();
@@ -243,6 +321,7 @@ void nx_language_on_init(uint8_t *rdram, recomp_context *) {
     german_at = AddedAt;
     french_at = AddedAt + german_size;
     printf("[nx] German and French messages added at 0x%X and 0x%X\n", german_at, french_at);
+    add_spanish();
 
     // The font and widths for German and French. The file's packed size is not stored: up to the next file's start.
     const std::vector<uint8_t> root = read_rom_range(eu_rom, EuMainFs, 8);
@@ -266,7 +345,7 @@ void nx_language_on_init(uint8_t *rdram, recomp_context *) {
 
 // From the input poll, on the game's thread: points the message module at the chosen bank once it has read one.
 void nx_language_poll() {
-    if (game_rdram == nullptr || german_at == 0)
+    if (game_rdram == nullptr || (german_at == 0 && spanish_at == 0))
         return;
     const u64 now = armGetSystemTick();
     if (armTicksToNs(now - last_check) < 100000000ull)
@@ -275,18 +354,19 @@ void nx_language_poll() {
     uint8_t *rdram = game_rdram;
     const uint32_t base = (uint32_t)MEM_W(0, BankBase);
     const uint32_t table = (uint32_t)MEM_W(0, BankTable);
-    if ((base != UsBank && base != german_at && base != french_at) || (table >> 24) != 0x80
+    if ((base != UsBank && base != german_at && base != french_at && base != spanish_at) || (table >> 24) != 0x80
         || (uint32_t)MEM_W(0, BankCount) != MessageCount)
         return; // not read yet, or not the module's
     const uint32_t want = wanted_bank();
-    nx_glyphs_european_letters(want != UsBank);
+    nx_glyphs_european_letters(want == spanish_at ? 2 : want != UsBank ? 1 : 0);
     if (base == want)
         return;
     const std::span<const uint8_t> rom = recomp::get_rom();
     for (uint32_t i = 0; i < MessageCount; i++)
         MEM_W(i * 4, (gpr)(int32_t)table) = (int32_t)be32(rom, want + 4 + i * 4);
     MEM_W(0, BankBase) = (int32_t)want;
-    printf("[nx] messages: %s\n", want == german_at ? "German" : want == french_at ? "French" : "English");
+    printf("[nx] messages: %s\n", want == german_at ? "German" : want == french_at ? "French"
+        : want == spanish_at ? "Spanish" : "English");
 }
 
 // The menus' language (RecompFrontend's ui_i18n.cpp): the language the game's text is in, 0 English, 1 German,
@@ -297,5 +377,7 @@ extern "C" int nx_menu_language() {
         return 1;
     if (french_at != 0 && bank == french_at)
         return 2;
+    if (spanish_at != 0 && bank == spanish_at)
+        return 3;
     return 0;
 }

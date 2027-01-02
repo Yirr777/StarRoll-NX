@@ -31,6 +31,12 @@ N64 recompilations' Switch ports do: the program with the game's code recompiled
   ([switch/src/nx_language.cpp](switch/src/nx_language.cpp)). German and French also take the European font's
   letters with accents and their widths, which the North American font leaves blank
   ([switch/src/nx_glyphs.cpp](switch/src/nx_glyphs.cpp)).
+- Spanish text from a fan translation: Mario Party was never released in Spanish, but
+  [PacoChan's "Mario Party en español" (v1.0, 2011)](https://pacochan.net/romhacking/mario-party-n64/) translates it,
+  as a patch for the European ROM. With that patched ROM beside the game too, Language offers Español (Auto picks it on
+  a console in Spanish): its Spanish bank (in the European ROM's German slot) is added as the others are, and its font's
+  letters with accents, redrawn for Spanish, are written while it is chosen. Neither the patch nor the translation is
+  in this repository or in the releases: the port reads them from the ROM you patched.
 - Character Models starts at Original on Switch (the models each scene picks, as on the console): docked, the
   minigames hold 30 fps with it, where High Detail let their instructions drop to 24-27.
 - Releases hold the SD card's files with the `.nro` (`switch/package.sh`) and the HOME menu forwarder.
@@ -210,6 +216,9 @@ The controller pictures in the button prompts (`switch/src/nx_controllers.h`) ar
 Controls" and "GameCube Button Icons and Controls" by [Zacksly](https://zacksly.itch.io), licensed under
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). They were modified: logos and printed text removed, the
 GameCube A button recoloured, scaled down.
+
+The Spanish text comes from [PacoChan](https://pacochan.net)'s fan translation, "Mario Party en español" (v1.0, 2011),
+read from a ROM the player patched with it: thanks to PacoChan for it.
 
 ## License
 

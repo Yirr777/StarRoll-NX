@@ -79,6 +79,10 @@ Languages
 - The game is played from the North American ROM. Put the European ROM (Mario Party (Europe)
   (En,Fr,De)) beside it too, and - > General > Language offers German and French text:
   Auto (default) follows the console's language. Pictures with words stay in English.
+- Spanish: the game was never released in Spanish, but PacoChan's fan translation
+  "Mario Party en espanol" v1.0 (https://pacochan.net/romhacking/mario-party-n64/) is a patch
+  for the European ROM. Patch a copy of the European ROM with it and put that copy here too
+  (any name; keep the unpatched one for German and French): Language then offers Espanol.
 
 General options
 - Skip Intro (off by default): goes from the boot straight to the title screen, without the

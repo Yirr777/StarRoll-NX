@@ -138,10 +138,10 @@ namespace {
     // The letters with accents: the font's letters and the width table, North American and European.
     constexpr uint32_t LettersAt = 0x81C;
     constexpr uint32_t WidthTable = 0x800C5E34, WidthTableRom = 0xC6A34, Widths = 0x100;
-    std::vector<uint8_t> us_letters, eu_letters;
-    uint8_t us_widths[Widths], eu_widths[Widths];
-    bool want_european = false;  // German or French chosen
-    int applied_european = -1;   // the letters written now: 0 North American, 1 European, -1 none yet
+    std::vector<uint8_t> us_letters, eu_letters, es_letters; // es: the Spanish fan translation's (nx_language.cpp)
+    uint8_t us_widths[Widths], eu_widths[Widths], es_widths[Widths];
+    int want_european = 0;       // 0 North American, 1 European (German or French), 2 Spanish
+    int applied_european = -1;   // the letters written now, as want_european; -1 none yet
     std::string applied = "?";   // the glyphs written now: "" the game's own, "?" none yet
     u64 last_look = 0;
 
@@ -338,11 +338,12 @@ void nx_glyphs_poll() {
                 printf("[nx] button glyphs: font in RAM at 0x%08X\n", font_at);
         }
     }
-    const bool letters = !us_letters.empty() && eu_letters.size() == us_letters.size()
-                         && (ram_new || (int)want_european != applied_european);
+    const std::vector<uint8_t>& wanted = want_european == 2 ? es_letters : want_european == 1 ? eu_letters : us_letters;
+    const bool letters = !us_letters.empty() && wanted.size() == us_letters.size()
+                         && (ram_new || want_european != applied_european);
     if (letters) {
-        const std::vector<uint8_t>& src = want_european ? eu_letters : us_letters;
-        const uint8_t *widths = want_european ? eu_widths : us_widths;
+        const std::vector<uint8_t>& src = wanted;
+        const uint8_t *widths = want_european == 2 ? es_widths : want_european == 1 ? eu_widths : us_widths;
         const std::span<const uint8_t> rom = recomp::get_rom();
         if (rom_font != 0 && rom_font + LettersAt + src.size() <= rom.size())
             std::memcpy(const_cast<uint8_t *>(rom.data()) + rom_font + LettersAt, src.data(), src.size());
@@ -351,8 +352,9 @@ void nx_glyphs_poll() {
                 set_byte(ram, font_at + LettersAt + i, src[i]);
         for (uint32_t i = 0; i < Widths; i++)
             set_byte(ram, WidthTable + i, widths[i]);
-        if ((int)want_european != applied_european)
-            printf("[nx] letters: %s\n", want_european ? "European, with accents" : "North American");
+        if (want_european != applied_european)
+            printf("[nx] letters: %s\n", want_european == 2 ? "Spanish (fan translation)"
+                : want_european ? "European, with accents" : "North American");
         applied_european = want_european;
     }
     if (want == applied && !ram_new)
@@ -395,7 +397,23 @@ void nx_glyphs_european_font(std::span<const uint8_t> file, std::span<const uint
     std::memcpy(eu_widths, widths.data(), Widths);
 }
 
-// From nx_language.cpp: German or French chosen (the European letters) or English.
-void nx_glyphs_european_letters(bool european) {
-    want_european = european;
+// From nx_language.cpp: the letters wanted, 0 North American (English), 1 European (German or French), 2 the Spanish
+// fan translation's.
+void nx_glyphs_european_letters(int letters) {
+    want_european = letters;
+}
+
+// From nx_language.cpp's on_init: the Spanish fan translation's font (its file as the file system stores it) and its
+// width table, kept as the European one is.
+void nx_glyphs_spanish_font(std::span<const uint8_t> file, std::span<const uint8_t> widths) {
+    std::vector<uint8_t> keep = eu_letters;
+    uint8_t keep_widths[Widths];
+    std::memcpy(keep_widths, eu_widths, Widths);
+    nx_glyphs_european_font(file, widths);
+    es_letters.swap(eu_letters);
+    std::memcpy(es_widths, eu_widths, Widths);
+    eu_letters.swap(keep);
+    std::memcpy(eu_widths, keep_widths, Widths);
+    if (!es_letters.empty())
+        printf("[nx] letters: the Spanish fan translation's font read\n");
 }
